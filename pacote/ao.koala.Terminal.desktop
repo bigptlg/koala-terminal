@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Koala
+Comment=Terminal com contentores
+Exec=koala
+Icon=ao.koala.Terminal
+Categories=System;TerminalEmulator;
+StartupWMClass=ao.koala.Terminal

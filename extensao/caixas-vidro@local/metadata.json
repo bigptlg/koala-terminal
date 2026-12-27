@@ -1,0 +1,7 @@
+{
+  "uuid": "caixas-vidro@local",
+  "name": "Caixas Vidro",
+  "description": "Desfoca o que está atrás das janelas do Caixas",
+  "version": 1,
+  "shell-version": ["46"]
+}

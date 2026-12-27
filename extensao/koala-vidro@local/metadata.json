@@ -1,0 +1,7 @@
+{
+  "uuid": "koala-vidro@local",
+  "name": "Koala Vidro",
+  "description": "Desfoca o que está atrás das janelas do Koala",
+  "version": 1,
+  "shell-version": ["46"]
+}

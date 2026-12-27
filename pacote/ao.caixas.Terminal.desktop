@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Caixas
+Comment=Terminal com contentores
+Exec=caixas
+Icon=ao.caixas.Terminal
+Categories=System;TerminalEmulator;
+StartupWMClass=ao.caixas.Terminal

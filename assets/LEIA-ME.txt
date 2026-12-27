@@ -1,0 +1,5 @@
+Coloque aqui o ícone da aplicação com o nome exato: logo.svg
+De preferência quadrado (por exemplo viewBox="0 0 256 256") e com o texto
+convertido em caminhos.
+Depois corra ./gerar-appimage.sh e ./integrar-appimage.sh.
+Sem logo.svg, é usado o ícone antigo (pacote/ao.caixas.Terminal.svg).

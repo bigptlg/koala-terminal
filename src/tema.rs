@@ -1,0 +1,321 @@
+//! Temas escuro, claro, imagem, vidro e azul, aplicados a todas as janelas abertas.
+
+use crate::{config::Config, fundo, vidro};
+use gtk::{gdk, glib, prelude::*};
+use std::cell::{Cell, RefCell};
+use vte::prelude::*;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tema {
+    Escuro,
+    Claro,
+    Imagem,
+    Vidro,
+    Azul,
+}
+
+pub const TEMAS: [Tema; 5] = [Tema::Escuro, Tema::Claro, Tema::Imagem, Tema::Vidro, Tema::Azul];
+
+impl Tema {
+    pub fn nome(self) -> &'static str {
+        match self {
+            Tema::Escuro => "Escuro",
+            Tema::Claro => "Claro",
+            Tema::Imagem => "Imagem",
+            Tema::Vidro => "Vidro",
+            Tema::Azul => "Azul",
+        }
+    }
+
+    pub fn chave(self) -> String {
+        self.nome().to_lowercase()
+    }
+}
+
+thread_local! {
+    static ATUAL: Cell<(Tema, f64)> = const { Cell::new((Tema::Escuro, 0.75)) };
+    static RAIO: Cell<u32> = const { Cell::new(30) };
+    static IMAGEM: RefCell<String> = const { RefCell::new(String::new()) };
+    static FUNDOS: RefCell<Vec<glib::WeakRef<gtk::Picture>>> = const { RefCell::new(Vec::new()) };
+    static CSS: gtk::CssProvider = gtk::CssProvider::new();
+    static TERMINAIS: RefCell<Vec<glib::WeakRef<vte::Terminal>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Chamado uma vez, depois de o GTK arrancar.
+pub fn iniciar(config: &Config) {
+    // «translucido» é o nome antigo do tema Imagem.
+    let gravado = if config.tema == "translucido" { "imagem" } else { &config.tema };
+    let tema = TEMAS.into_iter().find(|t| t.chave() == gravado).unwrap_or(Tema::Escuro);
+    ATUAL.set((tema, config.opacidade.clamp(0.2, 1.0)));
+    RAIO.set(config.desfoque.min(100));
+    IMAGEM.set(config.fundo.clone());
+    if let Some(ecra) = gdk::Display::default() {
+        CSS.with(|css| {
+            gtk::style_context_add_provider_for_display(
+                &ecra,
+                css,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            )
+        });
+    }
+    aplicar_css();
+    pedir_desfoque();
+    // A janela pode ainda não existir no GNOME, ou a extensão ser ativada depois.
+    glib::timeout_add_seconds_local(2, || {
+        if ATUAL.get().0 == Tema::Vidro {
+            pedir_desfoque();
+        }
+        glib::ControlFlow::Continue
+    });
+}
+
+/// O slider vai de 0 a 100; a extensão aceita raios até 80.
+fn pedir_desfoque() {
+    let raio = if ATUAL.get().0 == Tema::Vidro { RAIO.get() * 4 / 5 } else { 0 };
+    vidro::pedir(raio, aplicar_css);
+}
+
+/// Regista um terminal para acompanhar as mudanças de tema.
+pub fn registar(t: &vte::Terminal) {
+    colorir(t);
+    TERMINAIS.with_borrow_mut(|lista| {
+        lista.retain(|w| w.upgrade().is_some());
+        lista.push(t.downgrade());
+    });
+}
+
+fn redesenhar() {
+    aplicar_css();
+    TERMINAIS.with_borrow(|lista| {
+        for t in lista.iter().filter_map(|w| w.upgrade()) {
+            colorir(&t);
+        }
+    });
+}
+
+/// Regista o fundo de uma janela.
+pub fn registar_fundo(imagem: &gtk::Picture) {
+    FUNDOS.with_borrow_mut(|lista| {
+        lista.retain(|w| w.upgrade().is_some());
+        lista.push(imagem.downgrade());
+    });
+    atualizar_fundos();
+}
+
+/// Desfoque 0 (ou sem imagem) deixa a janela realmente transparente.
+fn atualizar_fundos() {
+    let textura = (ATUAL.get().0 == Tema::Imagem && RAIO.get() > 0)
+        .then(|| IMAGEM.with_borrow(|i| fundo::criar(i, RAIO.get())))
+        .flatten();
+    FUNDOS.with_borrow(|lista| {
+        for imagem in lista.iter().filter_map(|w| w.upgrade()) {
+            imagem.set_paintable(textura.as_ref());
+            imagem.set_visible(textura.is_some());
+        }
+    });
+}
+
+/// Muda o tema e grava a escolha na configuração.
+pub fn mudar(tema: Tema) {
+    ATUAL.set((tema, ATUAL.get().1));
+    redesenhar();
+    pedir_desfoque();
+    atualizar_fundos();
+    guardar();
+}
+
+pub fn atual() -> Tema {
+    ATUAL.get().0
+}
+
+pub fn opacidade() -> f64 {
+    ATUAL.get().1
+}
+
+pub fn raio() -> u32 {
+    RAIO.get()
+}
+
+pub fn definir_opacidade(valor: f64) {
+    ATUAL.set((ATUAL.get().0, valor.clamp(0.2, 1.0)));
+    mostrar_transparencia();
+}
+
+pub fn definir_raio(valor: u32) {
+    RAIO.set(valor.min(100));
+    mostrar_transparencia();
+}
+
+/// Mexer na opacidade ou no desfoque, fora do vidro, passa para o tema Imagem.
+fn mostrar_transparencia() {
+    if ATUAL.get().0 != Tema::Vidro {
+        ATUAL.set((Tema::Imagem, ATUAL.get().1));
+    }
+    redesenhar();
+    atualizar_fundos();
+    pedir_desfoque();
+}
+
+/// A imagem de fundo só existe no tema Imagem.
+pub fn definir_imagem(caminho: String) {
+    IMAGEM.set(caminho);
+    ATUAL.set((Tema::Imagem, ATUAL.get().1));
+    redesenhar();
+    atualizar_fundos();
+    pedir_desfoque();
+    guardar();
+}
+
+pub fn guardar() {
+    let gravado = Config::carregar().and_then(|mut config| {
+        config.tema = ATUAL.get().0.chave();
+        config.opacidade = (ATUAL.get().1 * 100.0).round() / 100.0;
+        config.desfoque = RAIO.get();
+        config.fundo = IMAGEM.with_borrow(String::clone);
+        config.guardar()
+    });
+    if let Err(e) = gravado {
+        eprintln!("koala: não foi possível guardar o tema: {e}");
+    }
+}
+
+pub fn seguinte() {
+    let atual = TEMAS.iter().position(|t| *t == ATUAL.get().0).unwrap_or(0);
+    mudar(TEMAS[(atual + 1) % TEMAS.len()]);
+}
+
+fn colorir(t: &vte::Terminal) {
+    let (tema, opacidade) = ATUAL.get();
+    let cor = |hex: &str| gdk::RGBA::parse(hex).expect("cor válida");
+    let (letra, mut fundo, paleta) = match tema {
+        Tema::Claro => (
+            cor("#1c1b22"),
+            cor("#fafafa"),
+            [
+                "#2e3436", "#b3000c", "#2f7a00", "#8f6200", "#1f55a8", "#75437b", "#00707a", "#8a8d87",
+                "#555753", "#d3131d", "#3c8a0a", "#9c6d00", "#2a6cc4", "#8f5490", "#00808c", "#5f615c",
+            ],
+        ),
+        // Tomorrow Night Blue
+        Tema::Azul => (
+            cor("#ffffff"),
+            cor("#002451"),
+            [
+                "#111111", "#ff9da4", "#d1f1a9", "#ffeead", "#bbdaff", "#ebbbff", "#99ffff", "#cccccc",
+                "#7285b7", "#ff7882", "#b8f171", "#ffe580", "#80baff", "#d778ff", "#78ffff", "#ffffff",
+            ],
+        ),
+        Tema::Escuro | Tema::Imagem | Tema::Vidro => (
+            cor("#e8e8ec"),
+            cor("#1c1b22"),
+            [
+                "#2e3436", "#cc0000", "#4e9a06", "#c4a000", "#3465a4", "#75507b", "#06989a", "#d3d7cf",
+                "#555753", "#ef2929", "#8ae234", "#fce94f", "#729fcf", "#ad7fa8", "#34e2e2", "#eeeeec",
+            ],
+        ),
+    };
+    if matches!(tema, Tema::Imagem | Tema::Vidro) {
+        fundo.set_alpha(opacidade as f32);
+    }
+    let mut paleta = paleta.map(cor);
+    if matches!(tema, Tema::Imagem | Tema::Vidro) {
+        // O azul das pastas perde-se sobre fundos claros que transpareçam.
+        paleta[4] = cor("#8ab4f8");
+    }
+    let referencias: Vec<&gdk::RGBA> = paleta.iter().collect();
+    t.set_colors(Some(&letra), Some(&fundo), &referencias);
+}
+
+fn aplicar_css() {
+    let (tema, a) = ATUAL.get();
+    // janela, barra de título, separadores, separador ativo, texto, menus
+    let (janela, barra, abas, ativa, letra, menu) = match tema {
+        Tema::Escuro => (
+            "#1c1b22".to_string(), "#2b2a33".to_string(), "#23222b".to_string(),
+            "#42414d", "#fbfbfe", "#2b2a33",
+        ),
+        Tema::Claro => (
+            "#fafafa".to_string(), "#ebebef".to_string(), "#e0e0e6".to_string(),
+            "#ffffff", "#15141a", "#ffffff",
+        ),
+        Tema::Azul => (
+            "#002451".to_string(), "#001126".to_string(), "#001733".to_string(),
+            "#002451", "#ffffff", "#001c40",
+        ),
+        // No tema Imagem e no vidro a janela é transparente; cada zona pinta o seu próprio véu.
+        Tema::Imagem | Tema::Vidro => (
+            "transparent".to_string(), format!("rgba(43,42,51,{a})"), format!("rgba(35,34,43,{a})"),
+            "rgba(255,255,255,0.16)", "#fbfbfe", "#2b2a33",
+        ),
+    };
+    let css = format!(
+        "window.koala {{ background: {janela}; }}
+         window.koala .conteudo {{ border-radius: 12px; }}
+         window.koala.maximized .conteudo, window.koala.fullscreen .conteudo {{ border-radius: 0; }}
+         window.koala headerbar {{ background: {barra}; color: {letra}; box-shadow: none; border: none; }}
+         window.koala headerbar button {{ color: {letra}; background: transparent; border-color: transparent; box-shadow: none; }}
+         window.koala headerbar button:hover, window.koala headerbar button:checked {{ background: {ativa}; }}
+         window.koala vte-terminal {{ background: transparent; }}
+         window.koala notebook, window.koala notebook > stack {{ background: transparent; border: none; }}
+         window.koala notebook > header {{ background: {abas}; border: none; }}
+         window.koala notebook > header tab {{ color: {letra}; }}
+         window.koala notebook > header tab:checked {{ background: {ativa}; }}
+         window.koala popover > contents, window.koala popover > arrow {{ background: {menu}; color: {letra}; }}
+         window.koala popover button {{ color: {letra}; }}"
+    );
+    let mut css = css;
+    css.push_str(&css_paineis(tema));
+    // A camada desfocada é retangular: cantos redondos mostrariam as pontas.
+    if tema == Tema::Vidro && vidro::ativo() {
+        css.push_str("window.koala .conteudo { border-radius: 0; }");
+    }
+    CSS.with(|p| p.load_from_string(&css));
+}
+
+/// Barra de localizar e painel de definições, nas cores do tema.
+fn css_paineis(tema: Tema) -> String {
+    // fundo, texto, realce (o ciano do logo), texto sobre o realce, véu dos cartões
+    let (fundo, letra, realce, sobre, veu) = match tema {
+        Tema::Claro => ("#ffffff", "#15141a", "#0b7f96", "#ffffff", "rgba(3,6,46,0.05)"),
+        Tema::Azul => ("#001c40", "#ffffff", "#3cd2ea", "#03062e", "rgba(255,255,255,0.07)"),
+        _ => ("#24232c", "#fbfbfe", "#3cd2ea", "#03062e", "rgba(255,255,255,0.06)"),
+    };
+    format!(
+        "window.koala .flutuante, window.koala .painel {{ background: {fundo}; color: {letra};
+             border: 1px solid alpha({letra}, 0.12); box-shadow: 0 10px 30px rgba(0,0,0,0.35); }}
+         window.koala .flutuante {{ border-radius: 16px; padding: 10px; }}
+         window.koala .painel {{ border-radius: 18px 0 0 18px; border-right-width: 0; padding: 16px 12px 12px 16px; }}
+         window.koala .flutuante button, window.koala .painel button {{ color: {letra}; background: {veu};
+             border: 1px solid transparent; box-shadow: none; border-radius: 10px; min-height: 26px; }}
+         window.koala .flutuante button:hover, window.koala .painel button:hover {{ background: alpha({letra}, 0.13); }}
+         window.koala .flutuante button.redondo, window.koala .painel button.redondo {{ background: transparent;
+             border-radius: 999px; min-width: 28px; min-height: 28px; padding: 0; }}
+         window.koala .flutuante button.redondo:hover, window.koala .painel button.redondo:hover {{ background: {veu}; }}
+         window.koala .flutuante button.ficha {{ border-radius: 999px; padding: 0 12px; font-size: 0.88em; }}
+         window.koala .flutuante button.ficha:checked {{ background: alpha({realce}, 0.18); border-color: {realce}; color: {realce}; }}
+         window.koala .campo {{ background: {veu}; border: 1px solid transparent; border-radius: 999px; padding: 6px 12px; }}
+         window.koala .campo:focus-within {{ border-color: {realce}; }}
+         window.koala .campo.erro {{ border-color: #ff6b6b; }}
+         window.koala .campo text {{ caret-color: {realce}; }}
+         window.koala .apagado {{ opacity: 0.6; font-size: 0.9em; }}
+         window.koala .cabecalho {{ font-size: 1.25em; font-weight: 800; }}
+         window.koala .titulo {{ font-weight: 700; margin-top: 6px; }}
+         window.koala .cartao {{ background: {veu}; border-radius: 14px; padding: 12px; }}
+         window.koala .painel button.miniatura {{ background: transparent; padding: 4px; border-width: 2px; border-radius: 12px; font-size: 0.85em; }}
+         window.koala .painel button.miniatura:checked {{ border-color: {realce}; }}
+         window.koala .amostra {{ border-radius: 8px; padding: 9px; min-height: 24px; border: 1px solid alpha({letra}, 0.15); }}
+         window.koala .amostra .risco {{ border-radius: 2px; background: #e8e8ec; }}
+         window.koala .amostra-escuro {{ background: #1c1b22; }}
+         window.koala .amostra-claro {{ background: #fafafa; }}
+         window.koala .amostra-claro .risco {{ background: #1c1b22; }}
+         window.koala .amostra-imagem {{ background: linear-gradient(135deg, #6a4c93, #1c1b22); }}
+         window.koala .amostra-vidro {{ background: linear-gradient(135deg, rgba(120,190,220,0.55), rgba(60,70,110,0.45)); }}
+         window.koala .amostra-azul {{ background: #002451; }}
+         window.koala .painel scale trough {{ background-color: alpha({letra}, 0.18); background-image: none; border: none; min-height: 4px; border-radius: 999px; }}
+         window.koala .painel scale highlight {{ background-color: {realce}; background-image: none; border: none; min-height: 4px; border-radius: 999px; }}
+         window.koala .painel scale slider {{ background: {letra}; border: none; box-shadow: none; }}
+         window.koala .painel switch {{ background: alpha({letra}, 0.2); border: none; }}
+         window.koala .painel switch:checked {{ background: {realce}; }}
+         window.koala .painel button.principal {{ background: {realce}; color: {sobre}; font-weight: 700; }}"
+    )
+}
