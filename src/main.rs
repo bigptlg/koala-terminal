@@ -2,6 +2,7 @@ mod config;
 mod contentor;
 mod definicoes;
 mod fundo;
+mod ligacoes;
 mod localizar;
 mod predefinido;
 mod sistema;

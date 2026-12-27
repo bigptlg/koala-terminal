@@ -27,9 +27,10 @@ Para o ter no menu e na dock com o seu logo (`assets/logo.svg`):
 
 - Botão **+**: abrir um separador num contentor, ou criar um novo
 - `Ctrl+Shift+T`: novo separador no mesmo contentor
-- `Ctrl+Shift+W`: fechar separador
+- `Ctrl+W`: fechar separador
 - `Ctrl+Shift+C` / `Ctrl+Shift+V`: copiar / colar
 - `Ctrl+Shift+A`: selecionar tudo
+- `Ctrl`+clique num endereço: abrir no navegador predefinido
 - Botão da lupa ou `Ctrl+Shift+F`: barra de localizar no histórico (`Enter` para cima,
   `Shift+Enter` para baixo, `Esc` fecha)
 - `Ctrl+Backspace`: apagar a palavra anterior

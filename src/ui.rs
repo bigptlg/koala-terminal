@@ -3,6 +3,7 @@
 use crate::config::{Config, Contentor, ANFITRIAO};
 use crate::contentor;
 use crate::definicoes;
+use crate::ligacoes;
 use crate::localizar;
 use crate::tema;
 use gtk::prelude::*;
@@ -220,6 +221,7 @@ fn terminal() -> vte::Terminal {
     t.set_scrollback_lines(10_000);
     t.set_font(Some(&gtk::pango::FontDescription::from_string("Monospace 11")));
 
+    ligacoes::ativar(&t);
     tema::registar(&t);
     t
 }
@@ -394,6 +396,12 @@ fn atalhos(app: &Rc<App>) {
                 _ => glib::Propagation::Proceed,
             };
         }
+        // Ctrl+W (com ou sem Shift): fecha o separador, como no navegador.
+        // Para apagar a palavra anterior há o Ctrl+Backspace, acima.
+        if tecla.to_lower() == gdk::Key::w {
+            remover(&app, &pagina);
+            return glib::Propagation::Stop;
+        }
         if !shift {
             return glib::Propagation::Proceed;
         }
@@ -416,7 +424,6 @@ fn atalhos(app: &Rc<App>) {
                 let atual = app.config.borrow().procurar(&pagina.widget_name()).cloned();
                 abrir(&app, atual);
             }
-            (gdk::Key::w, _) => remover(&app, &pagina),
             (gdk::Key::c, Some(t)) => t.copy_clipboard_format(vte::Format::Text),
             (gdk::Key::v, Some(t)) => t.paste_clipboard(),
             (gdk::Key::a, Some(t)) => t.select_all(),
