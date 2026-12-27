@@ -5,10 +5,20 @@ use std::{ffi::OsStr, fs, io, path::Path, process::Command};
 
 /// Corre como administrador, pelo diálogo de palavra-passe do sistema (pkexec).
 const PREPARAR: &str = r#"set -e
-apt-get update
-apt-get install -y bubblewrap
-# Só para a opção «Abrir no Koala» dos Ficheiros: se falhar, segue.
-apt-get install -y python3-nautilus || true
+if command -v apt-get >/dev/null; then
+  apt-get update
+  apt-get install -y bubblewrap
+  # Só para a opção «Abrir no Koala» dos Ficheiros: se falhar, segue.
+  apt-get install -y python3-nautilus || true
+elif command -v dnf >/dev/null; then
+  dnf install -y bubblewrap
+elif command -v pacman >/dev/null; then
+  pacman -S --needed --noconfirm bubblewrap
+elif command -v zypper >/dev/null; then
+  zypper --non-interactive install bubblewrap
+else
+  exit 1
+fi
 # O Ubuntu 24.04 (base do Zorin 18) bloqueia o bwrap através do AppArmor.
 if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
   apt-get install -y apparmor-profiles apparmor-utils

@@ -1,6 +1,13 @@
+mod arrastar;
+mod atalhos;
 mod config;
 mod confirmar;
 mod menu;
+mod opcoes;
+mod lingua;
+mod paineis;
+mod pedido;
+mod sessao;
 mod contentor;
 mod fechados;
 mod definicoes;
@@ -25,6 +32,10 @@ koala lista                         mostra os contentores
 koala novo <nome> [#cor]            cria um contentor
 koala entrar <nome> [-- comando]    usa um contentor no terminal atual
 koala -e <comando>                  abre uma janela a executar o comando
+koala --tab                         separador novo no Koala aberto
+koala --working-directory <pasta>   começa nessa pasta
+koala --title <nome>                dá nome ao separador
+koala --version                     mostra a versão
 koala predefinido ativar|repor      muda o terminal predefinido do sistema";
 
 fn cli(args: &[String]) -> io::Result<()> {
@@ -54,7 +65,7 @@ fn cli(args: &[String]) -> io::Result<()> {
             // exec só regressa se falhar
             return Err(Command::new(&argv[0]).args(&argv[1..]).exec());
         }
-        _ => println!("{AJUDA}"),
+        _ => println!("{}", lingua::t(AJUDA)),
     }
     Ok(())
 }
@@ -85,25 +96,36 @@ fn main() -> gtk::glib::ExitCode {
     std::env::remove_var("OWD");
     std::env::remove_var("ARGV0");
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // É assim que outros programas pedem ao terminal para executar algo.
-    let comando = match args.split_first() {
-        Some((opcao, resto)) if ["-e", "-x", "--"].contains(&opcao.as_str()) && !resto.is_empty() => {
-            // Um único texto com espaços é uma linha de comandos.
-            Some(match resto {
-                [linha] if linha.contains(' ') => vec!["sh".into(), "-c".into(), linha.clone()],
-                _ => resto.to_vec(),
-            })
+    lingua::iniciar(&Config::carregar().map(|c| c.lingua).unwrap_or_default());
+    if args.iter().any(|a| a == "--version") && args.len() == 1 {
+        println!("koala {}", env!("CARGO_PKG_VERSION"));
+        return gtk::glib::ExitCode::SUCCESS;
+    }
+    let resultado = if let Some(mut p) = pedido::ler(&args) {
+        // Uma pasta relativa é relativa a quem chamou, não ao Koala que a recebe.
+        if let Some(pasta) = p.pasta.take() {
+            match std::fs::canonicalize(&pasta).ok().filter(|p| p.is_dir()) {
+                Some(absoluta) => p.pasta = Some(absoluta),
+                None => {
+                    eprintln!("koala: {}: {}", lingua::t("a pasta não existe"), pasta.display());
+                    return gtk::glib::ExitCode::FAILURE;
+                }
+            }
         }
-        _ => None,
-    };
-    let resultado = if args.is_empty() || comando.is_some() {
+        // Sem pasta pedida, é a de onde se chamou.
+        if p.separador {
+            p.pasta = p.pasta.or_else(|| std::env::current_dir().ok());
+            if pedido::entregar(&p) {
+                return gtk::glib::ExitCode::SUCCESS;
+            }
+        }
         // Dentro de um contentor não se mexe nas definições do utilizador.
         if std::env::var_os("CAIXA").is_none() {
             if let Err(e) = predefinido::atualizar() {
-                eprintln!("koala: não foi possível atualizar a integração: {e}");
+                eprintln!("koala: {e}");
             }
         }
-        Config::carregar().map(|config| ui::correr(config, comando))
+        Config::carregar().map(|config| ui::correr(config, p))
     } else {
         cli(&args).map(|_| gtk::glib::ExitCode::SUCCESS)
     };

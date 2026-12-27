@@ -98,20 +98,36 @@ def sem_terminal(ligacao, pedido, fds):
     return processo.wait()
 
 
-def com_terminal(ligacao, pedido, fds):
-    """Dá ao sudo um terminal próprio e passa tudo entre ele e o do contentor."""
+def com_terminal(ligacao, pedido, fds, fixo=None):
+    """Dá ao sudo um terminal e passa tudo entre ele e o do contentor.
+
+    `fixo` é o par (mestre, escravo) do agente do separador, do qual este
+    processo é o líder de sessão. Sem ele, cria-se um terminal só para este pedido.
+    """
     real = fds[3]
-    mestre, escravo = os.openpty()
+    mestre, escravo = fixo or os.openpty()
     tamanho(real, mestre)
     # O que não for terminal (canalizações, ficheiros) segue diretamente.
     saidas = [escravo if os.isatty(fd) else fd for fd in fds[:3]]
+
+    def preparar():
+        if fixo:
+            # Já na sessão do agente: falta só passar para primeiro plano.
+            os.setpgrp()
+            os.tcsetpgrp(escravo, os.getpgrp())
+            signal.signal(signal.SIGTTOU, signal.SIG_DFL)
+        else:
+            fcntl.ioctl(escravo, termios.TIOCSCTTY, 0)
+
     processo = subprocess.Popen(
         [SUDO, *pedido["argumentos"]], stdin=saidas[0], stdout=saidas[1], stderr=saidas[2],
-        cwd=pedido["pasta"], env=pedido["ambiente"], start_new_session=True,
-        preexec_fn=lambda: fcntl.ioctl(escravo, termios.TIOCSCTTY, 0))
-    os.close(escravo)
+        cwd=pedido["pasta"], env=pedido["ambiente"], start_new_session=not fixo,
+        preexec_fn=preparar)
+    if not fixo:
+        os.close(escravo)
     antes = termios.tcgetattr(real)
     origens = [mestre, real, ligacao]
+    desligado = False
     try:
         tty.setraw(real, termios.TCSADRAIN)
         while True:
@@ -133,29 +149,155 @@ def com_terminal(ligacao, pedido, fds):
             if real in prontos:
                 escrever_tudo(mestre, os.read(real, 65536))
             if ligacao in prontos and not ligacao.recv(1):
+                desligado = True
                 break
             tamanho(real, mestre)
     finally:
-        os.close(mestre)  # quem ainda estiver a correr recebe SIGHUP
+        # Quem ainda estiver a correr recebe SIGHUP. O terminal fixo só se
+        # fecha se o cliente desapareceu ou algo falhou.
+        if not fixo or desligado or processo.poll() is None:
+            os.close(mestre)
         try:
             termios.tcsetattr(real, termios.TCSADRAIN, antes)
         except termios.error:
             pass  # o separador já foi fechado
-    return processo.wait()
+    codigo = processo.wait()
+    if fixo and desligado:
+        os._exit(0)  # o agente ficou sem terminal
+    return codigo
 
 
-def atender(ligacao):
+# ---- um agente por separador ------------------------------------------------
+#
+# O sudo lembra a palavra-passe para um terminal e uma sessão. Com um terminal
+# novo a cada pedido, pedia-a sempre. O agente mantém os dois enquanto o
+# separador existir.
+
+def estado(pid):
+    """(sessão, terminal, início) de um processo."""
+    with open(f"/proc/{pid}/stat", "rb") as ficheiro:
+        campos = ficheiro.read().rsplit(b")", 1)[1].split()
+    return int(campos[3]), int(campos[4]), int(campos[19])
+
+
+def separador(ligacao):
+    """Identifica o separador de onde vem o pedido, segundo o kernel."""
+    pid = struct.unpack("3i", ligacao.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[0]
+    try:
+        sessao, terminal = estado(pid)[:2]
+        if not terminal:
+            return None
+        # O início distingue um separador novo que reutilize os mesmos números.
+        return terminal, sessao, estado(sessao)[2]
+    except OSError:
+        return None
+
+
+def existe(chave):
+    try:
+        return estado(chave[1])[2] == chave[2]
+    except OSError:
+        return False
+
+
+def agente(canal, chave):
+    os.setsid()
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+    mestre, escravo = os.openpty()
+    fcntl.ioctl(escravo, termios.TIOCSCTTY, 0)
+    inicial = termios.tcgetattr(escravo)
+    while existe(chave):
+        if not select.select([canal], [], [], 1)[0]:
+            continue
+        try:
+            marca, fds = socket.recv_fds(canal, 1, 1)[:2]
+        except ConnectionResetError:
+            break
+        if not marca:
+            break  # o Koala fechou
+        ligacao = socket.socket(fileno=fds[0])
+        # Nada do comando anterior passa para este.
+        termios.tcsetattr(escravo, termios.TCSANOW, inicial)
+        termios.tcflush(escravo, termios.TCIOFLUSH)
+        atender(ligacao, (mestre, escravo), lambda: canal.send(b"."))
+        ligacao.close()
+
+
+def isolado(funcao, *argumentos, fechar):
+    """Corre a função num processo à parte."""
+    pid = os.fork()
+    if pid:
+        return
+    try:
+        for s in fechar:
+            s.close()
+        funcao(*argumentos)
+    except Exception:
+        traceback.print_exc()
+    finally:
+        os._exit(0)
+
+
+def avulso(ligacao):
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    atender(ligacao)
+
+
+def entregar(ligacao, agentes, servidor):
+    """Passa o pedido ao agente do separador, se estiver livre."""
+    ligacao.settimeout(None)
+    chave = separador(ligacao)
+    # Esquece os agentes que terminaram e regista os que ficaram livres.
+    for c, dados in list(agentes.items()):
+        canal = dados[0]
+        try:
+            if canal.recv(1, socket.MSG_DONTWAIT):
+                dados[1] = False
+            else:
+                canal.close()
+                del agentes[c]
+        except BlockingIOError:
+            pass
+        except OSError:
+            canal.close()
+            del agentes[c]
+
+    if chave and chave not in agentes:
+        meu, dele = socket.socketpair()
+        outros = [servidor, ligacao, meu] + [d[0] for d in agentes.values()]
+        isolado(agente, dele, chave, fechar=outros)
+        dele.close()
+        agentes[chave] = [meu, False]
+
+    if chave and not agentes[chave][1]:
+        try:
+            socket.send_fds(agentes[chave][0], [b"."], [ligacao.fileno()])
+            agentes[chave][1] = True
+            return
+        except OSError:
+            agentes.pop(chave)[0].close()
+    # Dois sudo ao mesmo tempo no mesmo separador: o segundo vai à parte.
+    isolado(avulso, ligacao, fechar=[servidor] + [d[0] for d in agentes.values()])
+
+
+def atender(ligacao, fixo=None, livre=lambda: None):
     dono = struct.unpack("3i", ligacao.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
     if dono != os.getuid():
         return
     cabecalho, fds = socket.recv_fds(ligacao, 4, 4)[:2]
     pedido = json.loads(ler_tudo(ligacao, struct.unpack("!I", cabecalho)[0]))
-    executar = com_terminal if pedido["terminal"] and len(fds) == 4 else sem_terminal
     try:
-        codigo = executar(ligacao, pedido, list(fds))
+        if pedido["terminal"] and len(fds) == 4:
+            codigo = com_terminal(ligacao, pedido, list(fds), fixo)
+        else:
+            codigo = sem_terminal(ligacao, pedido, list(fds))
     except OSError as erro:
         os.write(fds[2], f"koala: não foi possível correr o sudo: {erro}\r\n".encode())
         codigo = 1
+    for fd in fds:
+        os.close(fd)  # o agente continua vivo: não pode segurar canalizações
+    livre()  # antes de responder, para o sudo seguinte já o encontrar livre
     try:
         ligacao.sendall(struct.pack("!i", codigo if codigo >= 0 else 128 - codigo))
     except BrokenPipeError:
@@ -174,22 +316,14 @@ def servir(pasta):
     servidor.listen()
     servidor.settimeout(1)
     signal.signal(signal.SIGCHLD, signal.SIG_IGN)  # sem processos zombie
+    agentes = {}  # separador -> [canal, ocupado]
     # Termina com o Koala que o criou.
     while os.getppid() == dono:
         try:
             ligacao = servidor.accept()[0]
         except socket.timeout:
             continue
-        if os.fork() == 0:
-            signal.signal(signal.SIGCHLD, signal.SIG_DFL)
-            servidor.close()
-            try:
-                ligacao.settimeout(None)
-                atender(ligacao)
-            except Exception:
-                traceback.print_exc()
-            finally:
-                os._exit(0)
+        entregar(ligacao, agentes, servidor)
         ligacao.close()
     shutil.rmtree(pasta, ignore_errors=True)
 

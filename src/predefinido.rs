@@ -165,7 +165,8 @@ fn integrar(programa: &str) -> io::Result<()> {
     fs::create_dir_all(ambiente().parent().unwrap())?;
     fs::write(ambiente(), format!("TERMINAL=\"{}\"\n", ligacao.display()))?;
 
-    let texto = include_str!("ficheiros.py").replace("@PROGRAMA@", &format!("{programa:?}"));
+    let texto = include_str!("ficheiros.py").replace("@PROGRAMA@", &format!("{programa:?}"))
+        .replace("Abrir no Koala", crate::lingua::t("Abrir no Koala"));
     fs::create_dir_all(extensao().parent().unwrap())?;
     fs::write(extensao(), texto)
 }

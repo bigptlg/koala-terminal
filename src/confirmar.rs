@@ -12,6 +12,8 @@ pub struct Confirmar {
     titulo: gtk::Label,
     comandos: gtk::Box,
     cancelar: gtk::Button,
+    texto: gtk::Label,
+    fechar: gtk::Button,
     /// O que fica por trás não pode receber o teclado enquanto se pergunta.
     atras: gtk::Widget,
     sim: Acao,
@@ -19,6 +21,19 @@ pub struct Confirmar {
 
 impl Confirmar {
     pub fn perguntar(&self, titulo: &str, comandos: &[String], sim: impl FnOnce() + 'static) {
+        self.mostrar(titulo, "Isto ainda está a correr e vai ser interrompido:", "Fechar", comandos, sim);
+    }
+
+    pub fn mostrar(
+        &self,
+        titulo: &str,
+        mensagem: &str,
+        botao: &str,
+        comandos: &[String],
+        sim: impl FnOnce() + 'static,
+    ) {
+        self.texto.set_text(crate::lingua::t(mensagem));
+        self.fechar.set_label(crate::lingua::t(botao));
         self.titulo.set_text(titulo);
         while let Some(filho) = self.comandos.first_child() {
             self.comandos.remove(&filho);
@@ -42,14 +57,15 @@ impl Confirmar {
 /// `ao_cancelar` devolve o teclado ao terminal.
 pub fn criar(atras: &impl IsA<gtk::Widget>, ao_cancelar: impl Fn() + 'static) -> Confirmar {
     let titulo = gtk::Label::builder().wrap(true).css_classes(["cabecalho"]).build();
-    let texto = gtk::Label::new(Some("Isto ainda está a correr e vai ser interrompido:"));
+    let texto = gtk::Label::new(None);
     texto.set_wrap(true);
     texto.set_max_width_chars(34);
     texto.set_justify(gtk::Justification::Center);
     texto.add_css_class("apagado");
     let comandos = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     comandos.set_halign(gtk::Align::Center);
-    let cancelar = gtk::Button::builder().label("Cancelar").build();
+    let cancelar = gtk::Button::builder().label(crate::lingua::t("Cancelar")).build();
+    let mensagem = texto.clone();
     let fechar = gtk::Button::builder().label("Fechar").css_classes(["destruir"]).build();
     let botoes = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     botoes.set_homogeneous(true);
@@ -89,6 +105,7 @@ pub fn criar(atras: &impl IsA<gtk::Widget>, ao_cancelar: impl Fn() + 'static) ->
         e();
         ao_cancelar();
     });
+    let botao = fechar.clone();
     let s = sim.clone();
     fechar.connect_clicked(move |_| {
         esconder();
@@ -109,5 +126,5 @@ pub fn criar(atras: &impl IsA<gtk::Widget>, ao_cancelar: impl Fn() + 'static) ->
     });
     raiz.add_controller(teclas);
 
-    Confirmar { raiz, titulo, comandos, cancelar, atras, sim }
+    Confirmar { raiz, titulo, comandos, cancelar, texto: mensagem, fechar: botao, atras, sim }
 }

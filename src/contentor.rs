@@ -44,12 +44,20 @@ fn criar_privada(caminho: &Path) -> io::Result<()> {
 /// Fica no fim do PROMPT_COMMAND para não estragar o `$?` de quem já lá está.
 const GRAVAR: &str = "PROMPT_COMMAND=\"${PROMPT_COMMAND:+$PROMPT_COMMAND$'\\n'}history -a\"\n";
 
+/// Troca o ficheiro de uma só vez: vários painéis arrancam juntos e nenhum
+/// pode ler o ficheiro de arranque a meio de ser escrito.
+fn escrever_inteiro(caminho: &Path, texto: &str) -> io::Result<()> {
+    let temporario = caminho.with_extension("novo");
+    fs::write(&temporario, texto)?;
+    fs::rename(&temporario, caminho)
+}
+
 /// Sem contentor, o bash só precisa de gravar o histórico à medida.
 pub fn argumentos_anfitriao(mut comando: Vec<String>) -> Vec<String> {
     let bash = comando.len() == 1 && comando[0] == shell() && comando[0].ends_with("bash");
     let rc = pasta(".rc-anfitriao");
     let texto = format!("[ -f ~/.bashrc ] && . ~/.bashrc\n{GRAVAR}");
-    if bash && criar_privada(&pasta("")).is_ok() && fs::write(&rc, texto).is_ok() {
+    if bash && criar_privada(&pasta("")).is_ok() && escrever_inteiro(&rc, &texto).is_ok() {
         comando.extend(["--rcfile".into(), rc.to_string_lossy().into_owned()]);
     }
     comando
@@ -62,9 +70,9 @@ fn escrever_rc(privada: &Path, c: &Contentor) -> io::Result<PathBuf> {
     let rc = privada.join(".rc");
     // Depois do ~/.bashrc, que pode ter mexido no PATH.
     let ponte = ponte::pasta().map(|p| format!("PATH='{}':$PATH\n", p.display())).unwrap_or_default();
-    fs::write(
+    escrever_inteiro(
         &rc,
-        format!(
+        &format!(
             "[ -f ~/.bashrc ] && . ~/.bashrc\n\
              HISTFILE='{}'\n\
              PS1='\\[\\e[1;38;2;{r};{g};{b}m\\][{}]\\[\\e[0m\\] '\"$PS1\"\n\
@@ -86,7 +94,7 @@ fn verificar_bwrap() -> io::Result<()> {
         Ok(())
     } else {
         Err(io::Error::other(
-            "o bubblewrap não está instalado ou está bloqueado. Abra Definições e clique em «Preparar o sistema»",
+            crate::lingua::t("o bubblewrap não está instalado ou está bloqueado. Abra Definições e clique em «Preparar o sistema»"),
         ))
     }
 }
@@ -104,7 +112,7 @@ pub fn rgb(cor: &str) -> (u8, u8, u8) {
 /// Linha de comandos do bwrap que corre `comando` dentro do contentor.
 pub fn argumentos(config: &Config, c: &Contentor, comando: &[String]) -> io::Result<Vec<String>> {
     if env::var_os("CAIXA").is_some() {
-        return Err(io::Error::other("já está dentro de um contentor"));
+        return Err(io::Error::other(crate::lingua::t("já está dentro de um contentor")));
     }
     verificar_bwrap()?;
     let home = home();

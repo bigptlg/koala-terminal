@@ -1,6 +1,7 @@
 //! Temas escuro, claro, imagem, vidro e azul, aplicados a todas as janelas abertas.
 
-use crate::{config::Config, fundo, vidro};
+use crate::config::{Config, Cores};
+use crate::{fundo, vidro};
 use gtk::{gdk, glib, prelude::*};
 use std::cell::{Cell, RefCell};
 use vte::prelude::*;
@@ -37,6 +38,9 @@ thread_local! {
     static RAIO: Cell<u32> = const { Cell::new(30) };
     static IMAGEM: RefCell<String> = const { RefCell::new(String::new()) };
     static FUNDOS: RefCell<Vec<glib::WeakRef<gtk::Picture>>> = const { RefCell::new(Vec::new()) };
+    static CORES: RefCell<Option<Cores>> = const { RefCell::new(None) };
+    static LINHAS: Cell<i64> = const { Cell::new(10_000) };
+    static CURSOR: RefCell<(String, bool)> = const { RefCell::new((String::new(), true)) };
     static ZOOM: Cell<f64> = const { Cell::new(1.0) };
     static FONTE: RefCell<String> = const { RefCell::new(String::new()) };
     static CSS: gtk::CssProvider = gtk::CssProvider::new();
@@ -53,6 +57,9 @@ pub fn iniciar(config: &Config) {
     IMAGEM.set(config.fundo.clone());
     FONTE.set(config.fonte.clone());
     ZOOM.set(config.zoom.clamp(0.5, 3.0));
+    CORES.set(config.cores.clone());
+    LINHAS.set(config.linhas.max(-1));
+    CURSOR.set((config.cursor.clone(), config.cursor_pisca));
     if let Some(ecra) = gdk::Display::default() {
         CSS.with(|css| {
             gtk::style_context_add_provider_for_display(
@@ -83,6 +90,7 @@ fn pedir_desfoque() {
 pub fn registar(t: &vte::Terminal) {
     colorir(t);
     escrever(t);
+    ajustar(t);
     TERMINAIS.with_borrow_mut(|lista| {
         lista.retain(|w| w.upgrade().is_some());
         lista.push(t.downgrade());
@@ -96,6 +104,55 @@ fn redesenhar() {
             colorir(&t);
         }
     });
+}
+
+fn ajustar(t: &vte::Terminal) {
+    t.set_scrollback_lines(LINHAS.get() as _);
+    let (forma, pisca) = cursor();
+    t.set_cursor_shape(match forma.as_str() {
+        "barra" => vte::CursorShape::Ibeam,
+        "sublinhado" => vte::CursorShape::Underline,
+        _ => vte::CursorShape::Block,
+    });
+    t.set_cursor_blink_mode(if pisca { vte::CursorBlinkMode::On } else { vte::CursorBlinkMode::Off });
+}
+
+fn para_cada_terminal(fazer: fn(&vte::Terminal)) {
+    TERMINAIS.with_borrow(|lista| {
+        for t in lista.iter().filter_map(|w| w.upgrade()) {
+            fazer(&t);
+        }
+    });
+}
+
+pub fn linhas() -> i64 {
+    LINHAS.get()
+}
+
+pub fn definir_linhas(linhas: i64) {
+    LINHAS.set(linhas);
+    para_cada_terminal(ajustar);
+    guardar();
+}
+
+pub fn cursor() -> (String, bool) {
+    CURSOR.with_borrow(Clone::clone)
+}
+
+pub fn definir_cursor(forma: &str, pisca: bool) {
+    CURSOR.set((forma.to_string(), pisca));
+    para_cada_terminal(ajustar);
+    guardar();
+}
+
+pub fn cores_proprias() -> Option<Cores> {
+    CORES.with_borrow(Clone::clone)
+}
+
+pub fn definir_cores(cores: Option<Cores>) {
+    CORES.set(cores);
+    redesenhar();
+    guardar();
 }
 
 fn escrever(t: &vte::Terminal) {
@@ -209,6 +266,9 @@ pub fn guardar() {
         config.fundo = IMAGEM.with_borrow(String::clone);
         config.fonte = fonte();
         config.zoom = ZOOM.get();
+        config.cores = cores_proprias();
+        config.linhas = LINHAS.get();
+        (config.cursor, config.cursor_pisca) = cursor();
         config.guardar()
     });
     if let Err(e) = gravado {
@@ -221,10 +281,10 @@ pub fn seguinte() {
     mudar(TEMAS[(atual + 1) % TEMAS.len()]);
 }
 
-fn colorir(t: &vte::Terminal) {
-    let (tema, opacidade) = ATUAL.get();
+/// Texto, fundo e paleta do tema, sem as alterações do utilizador.
+fn do_tema(tema: Tema) -> (gdk::RGBA, gdk::RGBA, [gdk::RGBA; 16]) {
     let cor = |hex: &str| gdk::RGBA::parse(hex).expect("cor válida");
-    let (letra, mut fundo, paleta) = match tema {
+    match tema {
         Tema::Claro => (
             cor("#1c1b22"),
             cor("#fafafa"),
@@ -250,17 +310,54 @@ fn colorir(t: &vte::Terminal) {
                 "#555753", "#ef2929", "#8ae234", "#fce94f", "#729fcf", "#ad7fa8", "#34e2e2", "#eeeeec",
             ],
         ),
+    }
+    .into_paleta(cor)
+}
+
+trait IntoPaleta {
+    fn into_paleta(self, cor: impl Fn(&str) -> gdk::RGBA) -> (gdk::RGBA, gdk::RGBA, [gdk::RGBA; 16]);
+}
+
+impl IntoPaleta for (gdk::RGBA, gdk::RGBA, [&str; 16]) {
+    fn into_paleta(self, cor: impl Fn(&str) -> gdk::RGBA) -> (gdk::RGBA, gdk::RGBA, [gdk::RGBA; 16]) {
+        (self.0, self.1, self.2.map(cor))
+    }
+}
+
+/// As cores do tema atual, como ponto de partida para as personalizar.
+pub fn cores_do_tema() -> Cores {
+    let (letra, fundo, paleta) = do_tema(ATUAL.get().0);
+    let hex = |c: gdk::RGBA| {
+        let n = |v: f32| (v * 255.0).round() as u8;
+        format!("#{:02x}{:02x}{:02x}", n(c.red()), n(c.green()), n(c.blue()))
     };
+    Cores { texto: hex(letra), fundo: hex(fundo), cursor: hex(letra), paleta: paleta.map(hex).to_vec() }
+}
+
+fn colorir(t: &vte::Terminal) {
+    let (tema, opacidade) = ATUAL.get();
+    let (mut letra, mut fundo, mut paleta) = do_tema(tema);
+    if matches!(tema, Tema::Imagem | Tema::Vidro) {
+        // O azul das pastas perde-se sobre fundos claros que transpareçam.
+        paleta[4] = gdk::RGBA::parse("#8ab4f8").expect("cor válida");
+    }
+    let mut cursor = None;
+    if let Some(c) = cores_proprias() {
+        // Uma cor mal escrita no ficheiro deixa a do tema.
+        let ler = |h: &str| gdk::RGBA::parse(h).ok();
+        letra = ler(&c.texto).unwrap_or(letra);
+        fundo = ler(&c.fundo).unwrap_or(fundo);
+        cursor = ler(&c.cursor);
+        for (destino, h) in paleta.iter_mut().zip(&c.paleta) {
+            *destino = ler(h).unwrap_or(*destino);
+        }
+    }
     if matches!(tema, Tema::Imagem | Tema::Vidro) {
         fundo.set_alpha(opacidade as f32);
     }
-    let mut paleta = paleta.map(cor);
-    if matches!(tema, Tema::Imagem | Tema::Vidro) {
-        // O azul das pastas perde-se sobre fundos claros que transpareçam.
-        paleta[4] = cor("#8ab4f8");
-    }
     let referencias: Vec<&gdk::RGBA> = paleta.iter().collect();
     t.set_colors(Some(&letra), Some(&fundo), &referencias);
+    t.set_color_cursor(cursor.as_ref());
 }
 
 fn aplicar_css() {
@@ -285,8 +382,14 @@ fn aplicar_css() {
             "rgba(255,255,255,0.16)", "#fbfbfe", "#2b2a33",
         ),
     };
+    // Num tema opaco, a janela acompanha o fundo escolhido.
+    let janela = match cores_proprias() {
+        Some(c) if janela != "transparent" && gdk::RGBA::parse(c.fundo.as_str()).is_ok() => c.fundo,
+        _ => janela,
+    };
     let css = format!(
         "window.koala {{ background: {janela}; }}
+         window.koala .cor-paleta button {{ min-width: 0; padding: 2px; }}
          window.koala .conteudo {{ border-radius: 12px; }}
          window.koala.maximized .conteudo, window.koala.fullscreen .conteudo {{ border-radius: 0; }}
          window.koala headerbar {{ background: {barra}; color: {letra}; box-shadow: none; border: none; }}
@@ -298,7 +401,9 @@ fn aplicar_css() {
          window.koala notebook > header tab {{ color: {letra}; }}
          window.koala notebook > header tab:checked {{ background: {ativa}; }}
          window.koala popover > contents, window.koala popover > arrow {{ background: {menu}; color: {letra}; }}
-         window.koala popover button {{ color: {letra}; }}"
+         window.koala popover button {{ color: {letra}; }}
+         window.koala .folha scrollbar {{ background: transparent; border: none; }}
+         window.koala paned > separator {{ background: {ativa}; }}"
     );
     let mut css = css;
     css.push_str(&css_paineis(tema));

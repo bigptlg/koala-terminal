@@ -2,3 +2,4 @@
 /AppDir/
 *.AppImage
 /ferramentas/
+__pycache__/

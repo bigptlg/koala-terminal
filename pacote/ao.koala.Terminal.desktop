@@ -2,6 +2,9 @@
 Type=Application
 Name=Koala
 Comment=Terminal com contentores
+Comment[en]=Terminal with containers
+Comment[es]=Terminal con contenedores
+Comment[fr]=Terminal avec conteneurs
 Exec=koala
 Icon=ao.koala.Terminal
 Categories=System;TerminalEmulator;

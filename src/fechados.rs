@@ -6,10 +6,25 @@ use std::{fs, path::PathBuf};
 
 const MAXIMO: usize = 10;
 
+/// Um painel: folha (com pasta) ou divisão (com dois filhos).
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct Painel {
+    pub pasta: Option<PathBuf>,
+    pub vertical: bool,
+    pub filhos: Vec<Painel>,
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Separador {
     pub contentor: String,
     pub pasta: Option<PathBuf>,
+    /// Nome dado pelo utilizador ao separador.
+    #[serde(default)]
+    pub titulo: Option<String>,
+    /// Só quando o separador está dividido.
+    #[serde(default)]
+    pub paineis: Option<Painel>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]

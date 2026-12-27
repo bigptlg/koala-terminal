@@ -1,6 +1,7 @@
 //! «Histórico»: painel com os comandos já escritos no contentor do separador atual.
 //! Clicar num comando escreve-o no terminal, sem o executar.
 
+use crate::lingua::t as tr;
 use crate::config::{home, ANFITRIAO};
 use crate::{contentor, processo};
 use gtk::prelude::*;
@@ -52,7 +53,7 @@ impl Historico {
         let Some((t, _)) = (self.atual)() else { return };
         // Com um programa a correr, o texto iria parar a esse programa.
         if processo::comando_ativo(&t, &contentor::shell()).is_some() {
-            self.aviso.set_text("Há um programa a correr neste separador.");
+            self.aviso.set_text(tr("Há um programa a correr neste separador."));
             self.aviso.set_visible(true);
             return;
         }
@@ -89,7 +90,7 @@ impl Historico {
             });
             self.lista.append(&botao);
         }
-        self.aviso.set_text(if comandos.is_empty() { "Ainda não há comandos." } else { "Sem resultados." });
+        self.aviso.set_text(if comandos.is_empty() { tr("Ainda não há comandos.") } else { tr("Sem resultados.") });
         self.aviso.set_visible(!algum);
     }
 
@@ -126,12 +127,12 @@ fn ler(texto: &str) -> Vec<String> {
 
 pub fn criar(atual: impl Fn() -> Option<(vte::Terminal, String)> + 'static) -> Rc<Historico> {
     let entrada = gtk::SearchEntry::builder()
-        .placeholder_text("Procurar comando")
+        .placeholder_text(tr("Procurar comando"))
         .hexpand(true)
         .build();
     let sair = gtk::Button::builder()
         .icon_name("window-close-symbolic")
-        .tooltip_text("Fechar (Esc)")
+        .tooltip_text(tr("Fechar (Esc)"))
         .has_frame(false)
         .build();
     let cima = gtk::Box::new(gtk::Orientation::Horizontal, 6);

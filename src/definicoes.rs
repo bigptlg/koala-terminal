@@ -1,6 +1,7 @@
 //! «Definições»: painel lateral dentro da janela, com o resultado à vista.
 
-use crate::{predefinido, sistema, tema};
+use crate::lingua::t as tr;
+use crate::{atalhos, opcoes, predefinido, sistema, tema};
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 
@@ -71,7 +72,7 @@ fn temas(pai: &gtk::Box) -> Vec<gtk::ToggleButton> {
         }
         let conteudo = gtk::Box::new(gtk::Orientation::Vertical, 5);
         conteudo.append(&amostra);
-        conteudo.append(&gtk::Label::new(Some(t.nome())));
+        conteudo.append(&gtk::Label::new(Some(tr(t.nome()))));
         let botao = gtk::ToggleButton::builder()
             .child(&conteudo)
             .has_frame(false)
@@ -116,11 +117,11 @@ fn deslizador(pai: &gtk::Box, nome: &str, min: f64, valor: f64, mudar: fn(f64)) 
 
 fn escolher_imagem(pai: Option<gtk::Window>) {
     let filtro = gtk::FileFilter::new();
-    filtro.set_name(Some("Imagens"));
+    filtro.set_name(Some(tr("Imagens")));
     filtro.add_pixbuf_formats();
     let filtros = gio::ListStore::new::<gtk::FileFilter>();
     filtros.append(&filtro);
-    gtk::FileDialog::builder().title("Imagem de fundo").filters(&filtros).build().open(
+    gtk::FileDialog::builder().title(tr("Imagem de fundo")).filters(&filtros).build().open(
         pai.as_ref(),
         gio::Cancellable::NONE,
         |resultado| {
@@ -132,21 +133,21 @@ fn escolher_imagem(pai: Option<gtk::Window>) {
 }
 
 fn aparencia(pai: &gtk::Box, raiz: &gtk::Revealer) {
-    titulo(pai, "Tema");
+    titulo(pai, tr("Tema"));
     let miniaturas = temas(pai);
 
     let ajustes = cartao(pai);
-    let opacidade = deslizador(&ajustes, "Opacidade", 20.0, tema::opacidade() * 100.0, |v| {
+    let opacidade = deslizador(&ajustes, tr("Opacidade"), 20.0, tema::opacidade() * 100.0, |v| {
         tema::definir_opacidade(v / 100.0)
     });
-    let raio = deslizador(&ajustes, "Desfoque", 0.0, tema::raio() as f64, |v| {
+    let raio = deslizador(&ajustes, tr("Desfoque"), 0.0, tema::raio() as f64, |v| {
         tema::definir_raio(v.round() as u32)
     });
 
     let imagem = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     imagem.set_homogeneous(true);
-    let escolher = gtk::Button::with_label("Escolher imagem…");
-    let repor = gtk::Button::with_label("Papel de parede");
+    let escolher = gtk::Button::with_label(tr("Escolher imagem…"));
+    let repor = gtk::Button::with_label(tr("Papel de parede"));
     imagem.append(&escolher);
     imagem.append(&repor);
     ajustes.append(&imagem);
@@ -155,15 +156,15 @@ fn aparencia(pai: &gtk::Box, raiz: &gtk::Revealer) {
 
     let aviso = nota("");
     ajustes.append(&aviso);
-    let instalar = gtk::Button::with_label("Instalar o desfoque");
+    let instalar = gtk::Button::with_label(tr("Instalar o desfoque"));
     ajustes.append(&instalar);
     let a = aviso.clone();
     instalar.connect_clicked(move |botao| match sistema::instalar_vidro() {
         Ok(()) => {
-            a.set_text("Instalado. Termine a sessão e volte a entrar.");
+            a.set_text(tr("Instalado. Termine a sessão e volte a entrar."));
             botao.set_sensitive(false);
         }
-        Err(e) => a.set_text(&format!("Não foi possível instalar: {e}")),
+        Err(e) => a.set_text(&format!("{}: {e}", tr("Não foi possível instalar"))),
     });
 
     // Só aparecem as opções que têm efeito no tema escolhido.
@@ -180,9 +181,9 @@ fn aparencia(pai: &gtk::Box, raiz: &gtk::Revealer) {
         // Isto repete-se: não apagar a mensagem de «Instalado».
         if instalar.is_sensitive() {
             aviso.set_text(if crate::vidro::ativo() {
-                "Desfoque ativo."
+                tr("Desfoque ativo.")
             } else {
-                "Sem desfoque: falta a extensão."
+                tr("Sem desfoque: falta a extensão.")
             });
         }
     };
@@ -202,7 +203,7 @@ fn aparencia(pai: &gtk::Box, raiz: &gtk::Revealer) {
 }
 
 fn secao_texto(pai: &gtk::Box) {
-    titulo(pai, "Texto");
+    titulo(pai, tr("Texto"));
     let cartao = cartao(pai);
     // Num terminal só fazem sentido os tipos de letra de largura fixa.
     let filtro = gtk::CustomFilter::new(|item| {
@@ -211,7 +212,7 @@ fn secao_texto(pai: &gtk::Box) {
             .or_else(|| item.downcast_ref::<gtk::pango::FontFace>().map(|f| f.family().is_monospace()))
             .unwrap_or(false)
     });
-    let dialogo = gtk::FontDialog::builder().title("Tipo de letra").filter(&filtro).build();
+    let dialogo = gtk::FontDialog::builder().title(tr("Tipo de letra")).filter(&filtro).build();
     let botao = gtk::FontDialogButton::new(Some(dialogo));
     botao.set_font_desc(&gtk::pango::FontDescription::from_string(&tema::fonte()));
     botao.connect_font_desc_notify(|b| {
@@ -220,26 +221,26 @@ fn secao_texto(pai: &gtk::Box) {
         }
     });
     cartao.append(&botao);
-    cartao.append(&nota("Ampliar: Ctrl + e Ctrl −. Repor: Ctrl 0."));
+    cartao.append(&nota(tr("Para ampliar e repor, veja Atalhos.")));
 }
 
 /// Alterna entre o Koala e o terminal do sistema no Ctrl+Alt+T.
 fn secao_sistema(pai: &gtk::Box) {
-    titulo(pai, "Sistema");
+    titulo(pai, tr("Sistema"));
     let cartao_terminal = cartao(pai);
     let interruptor = gtk::Switch::builder()
         .active(predefinido::ativo())
         .valign(gtk::Align::Center)
         .build();
     let nome = gtk::Label::builder()
-        .label("Koala como terminal")
+        .label(tr("Koala como terminal"))
         .xalign(0.0)
         .hexpand(true)
         .build();
     let topo = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     topo.append(&nome);
     topo.append(&interruptor);
-    let estado = nota("Ctrl+Alt+T e terminal predefinido.");
+    let estado = nota(tr("Ctrl+Alt+T e terminal predefinido."));
     cartao_terminal.append(&topo);
     cartao_terminal.append(&estado);
     let e = estado.clone();
@@ -249,14 +250,14 @@ fn secao_sistema(pai: &gtk::Box) {
             return glib::Propagation::Proceed;
         }
         let (resultado, feito) = if ligar {
-            (predefinido::ativar(), "O Ctrl+Alt+T abre o Koala. Termine a sessão para os outros programas.")
+            (predefinido::ativar(), tr("O Ctrl+Alt+T abre o Koala. Termine a sessão para os outros programas."))
         } else {
-            (predefinido::repor(), "Terminal nativo reposto.")
+            (predefinido::repor(), tr("Terminal nativo reposto."))
         };
         match resultado {
             Ok(()) => e.set_text(feito),
             Err(erro) => {
-                e.set_text(&format!("Não foi possível mudar: {erro}"));
+                e.set_text(&format!("{}: {erro}", tr("Não foi possível mudar")));
                 let interruptor = interruptor.clone();
                 glib::idle_add_local_once(move || interruptor.set_active(predefinido::ativo()));
             }
@@ -268,21 +269,21 @@ fn secao_sistema(pai: &gtk::Box) {
         return;
     }
     let cartao_contentores = cartao(pai);
-    let aviso = nota("Para usar os contentores falta preparar o sistema (uma só vez).");
-    let preparar = gtk::Button::with_label("Preparar o sistema");
+    let aviso = nota(tr("Para usar os contentores falta preparar o sistema (uma só vez)."));
+    let preparar = gtk::Button::with_label(tr("Preparar o sistema"));
     preparar.add_css_class("principal");
     cartao_contentores.append(&aviso);
     cartao_contentores.append(&preparar);
     preparar.connect_clicked(move |botao| {
         botao.set_sensitive(false);
-        aviso.set_text("A instalar…");
+        aviso.set_text(tr("A instalar…"));
         let (a, botao) = (aviso.clone(), botao.clone());
         sistema::preparar(move |pronto| {
             botao.set_sensitive(!pronto);
             a.set_text(if pronto {
-                "Pronto. Abra um novo separador."
+                tr("Pronto. Abra um novo separador.")
             } else {
-                "Não foi possível preparar. Tente novamente."
+                tr("Não foi possível preparar. Tente novamente.")
             });
         });
     });
@@ -290,11 +291,11 @@ fn secao_sistema(pai: &gtk::Box) {
 
 /// Cria o painel (escondido). `ao_fechar` devolve o teclado ao terminal.
 pub fn criar(ao_fechar: impl Fn() + 'static) -> Definicoes {
-    let cabecalho = gtk::Label::builder().label("Definições").xalign(0.0).hexpand(true).build();
+    let cabecalho = gtk::Label::builder().label(tr("Definições")).xalign(0.0).hexpand(true).build();
     cabecalho.add_css_class("cabecalho");
     let fechar = gtk::Button::builder()
         .icon_name("window-close-symbolic")
-        .tooltip_text("Fechar (Esc)")
+        .tooltip_text(tr("Fechar (Esc)"))
         .has_frame(false)
         .css_classes(["redondo"])
         .build();
@@ -324,8 +325,9 @@ pub fn criar(ao_fechar: impl Fn() + 'static) -> Definicoes {
 
     aparencia(&corpo, &raiz);
     secao_texto(&corpo);
+    opcoes::juntar(&corpo);
     secao_sistema(&corpo);
-    let criador = nota("Criado por Pedro de Oliveira");
+    let criador = nota(tr("Criado por Pedro de Oliveira"));
     criador.set_xalign(0.5);
     criador.set_margin_top(8);
     corpo.append(&criador);
@@ -336,6 +338,7 @@ pub fn criar(ao_fechar: impl Fn() + 'static) -> Definicoes {
             r.set_reveal_child(false);
             r.set_visible(false);
             tema::guardar();
+            atalhos::cancelar_captura();
             ao_fechar();
         }
     });

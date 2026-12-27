@@ -1,7 +1,7 @@
 //! Configuração em ~/.config/koala/config.toml
 
 use serde::{Deserialize, Serialize};
-use std::{env, fs, io, path::PathBuf};
+use std::{collections::BTreeMap, env, fs, io, path::PathBuf};
 
 /// Nome reservado para o terminal normal, sem isolamento.
 pub const ANFITRIAO: &str = "anfitriao";
@@ -10,6 +10,17 @@ pub const ANFITRIAO: &str = "anfitriao";
 pub struct Contentor {
     pub nome: String,
     pub cor: String,
+}
+
+/// Cores escolhidas pelo utilizador, em "#rrggbb".
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct Cores {
+    pub texto: String,
+    pub fundo: String,
+    pub cursor: String,
+    /// As 16 cores ANSI.
+    pub paleta: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -29,6 +40,22 @@ pub struct Config {
     pub fonte: String,
     /// Ampliação feita com Ctrl+ e Ctrl−, de 0.5 a 3.0.
     pub zoom: f64,
+    /// Linhas de histórico do ecrã; -1 é sem limite.
+    pub linhas: i64,
+    /// "bloco", "barra" ou "sublinhado".
+    pub cursor: String,
+    pub cursor_pisca: bool,
+    /// Repor os separadores da última vez.
+    pub restaurar_sessao: bool,
+    /// Avisar quando um comando com pelo menos estes segundos termina; 0 desliga.
+    pub avisar_segundos: u64,
+    /// Perguntar antes de colar mais de uma linha.
+    pub avisar_colar: bool,
+    /// "pt", "en", "es" ou "fr"; vazio segue o sistema.
+    pub lingua: String,
+    pub cores: Option<Cores>,
+    /// Só os atalhos alterados; uma lista vazia desliga o atalho.
+    pub atalhos: BTreeMap<String, Vec<String>>,
     #[serde(rename = "contentor")]
     pub contentores: Vec<Contentor>,
 }
@@ -44,6 +71,15 @@ impl Default for Config {
             fundo: String::new(),
             fonte: "Monospace 11".into(),
             zoom: 1.0,
+            linhas: 10_000,
+            cursor: "bloco".into(),
+            cursor_pisca: true,
+            restaurar_sessao: true,
+            avisar_segundos: 10,
+            avisar_colar: true,
+            lingua: String::new(),
+            cores: None,
+            atalhos: BTreeMap::new(),
             contentores: vec![novo("pessoal", "#37adff"), novo("trabalho", "#ff9f00")],
         }
     }

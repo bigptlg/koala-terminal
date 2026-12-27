@@ -41,6 +41,12 @@ Requer **Ubuntu 24.04 ou Zorin 18**, 64 bits.
 3. Em **Definições**, clique em **Preparar o sistema** (pede a palavra-passe).
 4. Se quiser, ligue **Koala como terminal** e termine a sessão.
 
+Em alternativa, há um pacote `.deb` (Ubuntu 24.04 e Zorin 18; gerado com `./gerar-deb.sh`):
+
+```bash
+sudo apt install ./koala_0.3.0_amd64.deb
+```
+
 Ou pelo terminal:
 
 ```bash
@@ -77,7 +83,10 @@ cat ~/.ssh/id_ed25519.pub    # adicionar em GitHub > Settings > SSH keys
 | `Ctrl+T` | Novo separador no mesmo contentor, na mesma pasta |
 | `Ctrl+Shift+T` | Reabrir o último separador ou janela fechados (mesmo contentor e pasta) |
 | `Ctrl+Shift+1`…`9` | Novo separador no contentor com esse número |
-| `Ctrl+W` | Fechar separador (pede confirmação se houver um comando a correr) |
+| `Alt+1`…`9` | Ir para o separador com esse número |
+| `Ctrl+Shift+E` / `O` | Dividir lado a lado / em cima e baixo (mesmo contentor) |
+| `Ctrl+Shift+setas` | Mudar de painel |
+| `Ctrl+W` | Fechar painel ou separador (pede confirmação se houver um comando a correr) |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Separador seguinte / anterior (também `Ctrl+PageDown` / `PageUp`) |
 | `Ctrl` `+` / `-` / `0` | Ampliar / reduzir / tamanho normal |
 | Botão direito | Menu: copiar, colar, abrir noutro contentor, limpar, apagar tudo, abrir ligação… (`Shift` em programas que usam o rato) |
@@ -102,6 +111,35 @@ Cinco temas: **escuro**, **claro**, **imagem**, **vidro** e **azul**.
   GNOME 46. Instala-se nas Definições; termine a sessão depois. Sem ela, fica apenas transparente.
 
 O tipo de letra escolhe-se em **Definições → Texto**.
+
+## Sessão, títulos e avisos
+
+- Os separadores mostram o comando em curso ou a pasta. Um nome escolhido por si mantém-se.
+- Ao abrir, o Koala repõe janelas, separadores, painéis e pastas (não os programas que
+  estavam a correr). Se um comando demorado terminar sem estar a olhar, recebe um aviso.
+- Em `~/.config/koala/config.toml`: `restaurar_sessao = false` e `avisar_segundos = 10`
+  (`0` desliga os avisos).
+
+## Saída, leitura e colar
+
+No menu do botão direito: **Guardar a saída…**, **Copiar como HTML** (a seleção, ou tudo) e
+**Só de leitura** (🔒 no separador). Colar várias linhas pede confirmação; para desligar,
+`avisar_colar = false`.
+
+## Linha de comandos
+
+```bash
+koala --tab --title logs --working-directory /var/log
+koala --tab -e "tail -f syslog"
+koala --version
+```
+
+`--tab` junta um separador ao Koala já aberto; sem nenhum, abre uma janela.
+
+## Línguas
+
+Português, inglês, espanhol e francês, conforme o sistema. Para escolher:
+`lingua = "en"` no `config.toml`.
 
 ## Terminal predefinido
 
@@ -131,7 +169,8 @@ terminal e com canalizações (`echo linha | sudo tee ficheiro`). Por baixo, o K
 
 - O comando corre **sem o isolamento**: não use `sudo` para `git`, `gh` ou `ssh`, que
   passariam a usar as contas de fora.
-- A palavra-passe é pedida a cada `sudo`.
+- A palavra-passe fica lembrada em cada separador, como num terminal normal (15 minutos
+  por omissão). `sudo -k` esquece-a já.
 - `Ctrl+Z` não suspende um comando com `sudo`.
 
 ## Separar mais pastas
@@ -172,3 +211,19 @@ Pedro de Oliveira
 Botão direito → **Ver histórico** (ou Ctrl+Shift+H). Cada contentor mostra o seu.
 Clicar num comando escreve-o no terminal sem o executar: edite e carregue em Enter.
 Enter na caixa de procura escolhe o primeiro resultado. Funciona com bash.
+
+## Separadores e janelas
+
+- Duplo clique no separador (ou Ctrl+Shift+R) muda o nome; vazio repõe o do contentor.
+- No menu do botão direito: **Mover para nova janela** ou **para outra janela**. Em Wayland
+  também pode arrastar o separador para outra janela, ou para fora; em X11 o arrasto está
+  desligado. O que está a correr continua. Só entre janelas abertas pelo mesmo
+  Koala (Ctrl+N): um Koala lançado à parte é outro programa.
+
+## Personalizar
+
+- **F11**: ecrã inteiro.
+- Arrastar ficheiros para o terminal escreve os caminhos (não executa). Nomes com mudanças
+  de linha são ignorados.
+- Em **Definições**: cores e paleta, linhas de histórico, forma do cursor e atalhos.
+  `Ctrl+Shift+1`…`9` é fixo. Os valores da tabela acima são os de origem.

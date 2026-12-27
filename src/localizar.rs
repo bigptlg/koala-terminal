@@ -1,5 +1,6 @@
 //! «Localizar»: barra flutuante sobre o terminal que procura no histórico do separador atual.
 
+use crate::lingua::t as tr;
 use gtk::prelude::*;
 use gtk::{gdk, glib};
 use std::rc::Rc;
@@ -75,16 +76,16 @@ pub fn criar(terminal: impl Fn() -> Option<vte::Terminal> + 'static) -> Localiza
     let lupa = gtk::Image::from_icon_name("system-search-symbolic");
     lupa.add_css_class("apagado");
     let entrada = gtk::Text::builder()
-        .placeholder_text("Procurar no histórico")
+        .placeholder_text(tr("Procurar no histórico"))
         .hexpand(true)
         .width_chars(22)
         .max_width_chars(22)
         .build();
     let estado = gtk::Label::new(None);
     estado.add_css_class("apagado");
-    let anterior = botao("go-up-symbolic", "Ocorrência anterior (Enter)");
-    let seguinte = botao("go-down-symbolic", "Ocorrência seguinte (Shift+Enter)");
-    let sair = botao("window-close-symbolic", "Fechar (Esc)");
+    let anterior = botao("go-up-symbolic", tr("Ocorrência anterior (Enter)"));
+    let seguinte = botao("go-down-symbolic", tr("Ocorrência seguinte (Shift+Enter)"));
+    let sair = botao("window-close-symbolic", tr("Fechar (Esc)"));
 
     let campo = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     campo.add_css_class("campo");
@@ -98,10 +99,10 @@ pub fn criar(terminal: impl Fn() -> Option<vte::Terminal> + 'static) -> Localiza
     cima.append(&seguinte);
     cima.append(&sair);
 
-    let maiusculas = opcao("Aa", "Distinguir maiúsculas", false);
-    let palavra = opcao("Palavra", "Só palavra completa", false);
+    let maiusculas = opcao("Aa", tr("Distinguir maiúsculas"), false);
+    let palavra = opcao(tr("Palavra"), tr("Só palavra completa"), false);
     let regex = opcao(".*", "Expressão regular", false);
-    let circular = opcao("↻ Dar a volta", "Ao chegar ao fim do histórico, continuar do outro lado", true);
+    let circular = opcao(tr("↻ Dar a volta"), tr("Ao chegar ao fim do histórico, continuar do outro lado"), true);
     let baixo = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     for o in [&maiusculas, &palavra, &regex, &circular] {
         baixo.append(o);
@@ -181,7 +182,7 @@ pub fn criar(terminal: impl Fn() -> Option<vte::Terminal> + 'static) -> Localiza
                 t.search_find_next()
             };
             if !achou {
-                avisar("sem resultados");
+                avisar(tr("sem resultados"));
             }
         })
     };
