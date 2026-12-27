@@ -1,107 +1,149 @@
-# Koala: terminal com contentores
+<p align="center">
+  <img src="assets/logo.svg" width="120" alt="Logo do Koala">
+</p>
 
-Os ficheiros são os mesmos em todos os contentores; só as contas mudam. Cada
-contentor tem o seu `.gitconfig`, `.npmrc`, histórico e as pastas `.ssh`,
-`.gnupg`, `gh`, `aws`, `gcloud`, `kube`, `docker` e porta-chaves, guardados em
-`~/.local/share/koala/<nome>`.
+<h1 align="center">Koala</h1>
 
-## AppImage
+<p align="center">
+  Um terminal com contentores: os mesmos ficheiros, contas diferentes.
+</p>
 
-1. Nas propriedades do ficheiro, ative «Executar como programa» e abra-o.
-2. Em **Definições**, clique em **Preparar o sistema** (pede a palavra-passe).
-3. Ainda em Definições, ligue **Koala como terminal** e termine a sessão.
+![Dois separadores, cada um com a sua identidade Git](docs/contentores.png)
 
-Não é preciso correr comandos. Requer Ubuntu 24.04 / Zorin 18, 64 bits.
+## Porquê
 
-Para gerar de novo: `./gerar-appimage.sh`. Requer Ubuntu 24.04 / Zorin 18 ou mais recente.
+Trabalhar com uma conta pessoal e outra da empresa na mesma máquina costuma dar em
+`gh auth switch`, commits com o e-mail errado e chaves SSH misturadas. No Koala cada
+separador pertence a um contentor, como no Firefox: os seus projectos são os mesmos em
+todos, mas as contas não.
 
-Para o ter no menu e na dock com o seu logo (`assets/logo.svg`):
+```text
+[pessoal]  $ gh auth status    → conta pessoal
+[trabalho] $ gh auth status    → conta da empresa
+```
 
-    ./integrar-appimage.sh
+## O que fica separado
 
-## Instalar a partir do código
+| Por contentor | Partilhado |
+|---|---|
+| Git (`.gitconfig`), `gh`, SSH, GPG | Os seus ficheiros e projectos |
+| npm, AWS, Azure, Google Cloud, kube, Docker | Programas instalados |
+| Porta-chaves e histórico da shell | `.bashrc` |
 
-    ./instalar.sh
+Os dados de cada contentor ficam em `~/.local/share/koala/<nome>`.
 
-## Usar
+## Instalação
 
-- Botão **+**: abrir um separador num contentor, ou criar um novo
-- `Ctrl+Shift+T`: novo separador no mesmo contentor
-- `Ctrl+W`: fechar separador
-- `Ctrl+Shift+C` / `Ctrl+Shift+V`: copiar / colar
-- `Ctrl+Shift+A`: selecionar tudo
-- `Ctrl`+clique num endereço: abrir no navegador predefinido
-- Botão da lupa ou `Ctrl+Shift+F`: barra de localizar no histórico (`Enter` para cima,
-  `Shift+Enter` para baixo, `Esc` fecha)
-- `Ctrl+Backspace`: apagar a palavra anterior
-- `Ctrl+N`: nova janela no mesmo contentor
-- Botão **Tema** ou `Ctrl+Shift+M`: escuro, claro, imagem, vidro ou azul. No `config.toml`,
-  `opacidade` (0.2 a 1.0) regula a transparência dos temas imagem e vidro
-- Botão **Definições** ou `Ctrl+,`: painel lateral com temas, opacidade, desfoque,
-  imagem de fundo e terminal predefinido
+Requer **Ubuntu 24.04 ou Zorin 18**, 64 bits.
+
+1. Descarregue o `Koala-x86_64.AppImage` da [última release](https://github.com/bigptlg/koala-terminal/releases/latest).
+2. Nas propriedades do ficheiro, active «Executar como programa» e abra-o.
+3. Em **Definições**, clique em **Preparar o sistema** (pede a palavra-passe).
+4. Se quiser, ligue **Koala como terminal** e termine a sessão.
+
+Ou pelo terminal:
+
+```bash
+gh release download --repo bigptlg/koala-terminal --pattern '*.AppImage'
+chmod +x Koala-x86_64.AppImage
+./Koala-x86_64.AppImage
+```
+
+## Primeira configuração
+
+Uma vez em cada contentor:
+
+```bash
+git config --global user.name  "O seu nome"
+git config --global user.email "email-desta-conta@exemplo.com"
+gh auth login
+```
+
+O endereço de login é apenas mostrado no terminal. Abra-o no navegador (ou perfil) da
+conta certa: o `Ctrl`+clique usa o navegador predefinido.
+
+Sem o `gh`, use uma chave SSH por contentor:
+
+```bash
+ssh-keygen -t ed25519
+cat ~/.ssh/id_ed25519.pub    # adicionar em GitHub > Settings > SSH keys
+```
+
+## Atalhos
+
+| Atalho | Acção |
+|---|---|
+| Botão **+** | Separador num contentor, ou criar um novo |
+| `Ctrl+Shift+T` | Novo separador no mesmo contentor |
+| `Ctrl+Shift+1`…`9` | Novo separador no contentor com esse número |
+| `Ctrl+W` | Fechar separador |
+| `Ctrl+N` | Nova janela no mesmo contentor |
+| `Ctrl+Shift+C` / `V` / `A` | Copiar / colar / seleccionar tudo |
+| `Ctrl+Backspace` | Apagar a palavra anterior |
+| `Ctrl`+clique | Abrir um endereço |
+| `Ctrl+Shift+F` | Localizar (`Enter` para cima, `Shift+Enter` para baixo, `Esc` fecha) |
+| `Ctrl+Shift+M` | Tema seguinte |
+| `Ctrl+,` | Definições |
+
+## Aparência
+
+Cinco temas: **escuro**, **claro**, **imagem**, **vidro** e **azul**.
+
+| Definições | Localizar |
+|---|---|
+| ![Painel de definições](docs/definicoes.png) | ![Barra de localizar](docs/localizar.png) |
+
+- **Imagem** desenha o papel de parede, ou uma imagem sua, desfocado por baixo do terminal.
+- **Vidro** desfoca o que está atrás da janela através de uma extensão própria, só para
+  GNOME 46. Instala-se nas Definições; termine a sessão depois. Sem ela, fica apenas transparente.
 
 ## Terminal predefinido
 
-Ativar cria também o comando `koala` (em `~/.local/bin`) e define `$TERMINAL`,
-usado por gestores de ficheiros como o RustyFiles. Termine a sessão e volte a
-entrar para ter efeito.
+O interruptor **Koala como terminal** muda o `Ctrl+Alt+T` e o terminal predefinido; ao
+desligar, repõe o anterior. Cria também o comando `koala` (em `~/.local/bin`) e define
+`$TERMINAL`. Também pela linha de comandos:
 
-Em **Definições**, o interruptor **Koala como terminal** muda o `Ctrl+Alt+T`
-e o terminal predefinido; ao desligar, repõe o anterior. Também pela linha de
-comandos: `koala predefinido ativar` ou `koala predefinido repor`.
+```bash
+koala predefinido ativar
+koala predefinido repor
+```
 
-Antes de desinstalar o Koala, reponha o terminal nativo.
+Reponha o terminal nativo antes de desinstalar o Koala.
 
-### «Abrir no Koala» nos Ficheiros
+Para a opção «Abrir no Koala» nos Ficheiros:
 
-    sudo apt install python3-nautilus
-    nautilus -q
-
-A opção aparece depois de ativar o Koala como terminal, ao lado do «Abrir no
-terminal» de origem, que continua a abrir o terminal nativo.
-
-## Tema Imagem
-
-Não precisa de extensões: desenha o papel de parede (ou a imagem que escolher)
-desfocado por baixo do terminal. Não mostra as janelas que estão por trás.
-
-## Desfoque (tema Vidro)
-
-O desfoque real é feito por uma extensão própria, só para GNOME 46:
-
-    ./instalar-vidro.sh          # depois termine a sessão e volte a entrar
-    ./instalar-vidro.sh ativar
-
-Sem a extensão, o tema Vidro fica apenas transparente.
-
-## Primeira configuração (uma vez em cada contentor)
-
-    git config --global user.name  "O seu nome"
-    git config --global user.email "email-desta-conta@exemplo.com"
-    gh auth login
-
-O endereço de login é apenas mostrado no terminal. Abra-o no contentor do Brave
-da mesma conta. Sem o gh, use uma chave SSH por contentor:
-
-    ssh-keygen -t ed25519
-    cat ~/.ssh/id_ed25519.pub    # adicionar em GitHub > Settings > SSH keys
+```bash
+sudo apt install python3-nautilus
+nautilus -q
+```
 
 ## Separar mais pastas
 
-Em `~/.config/koala/config.toml`, a lista `isolar` aceita outras pastas, por
-exemplo `isolar = [".config/outra-ferramenta"]`.
+Em `~/.config/koala/config.toml`:
+
+```toml
+isolar = [".config/outra-ferramenta"]
+```
+
+## Compilar
+
+Precisa do [Rust](https://rustup.rs).
+
+```bash
+./instalar.sh          # compila e instala a partir do código
+./gerar-appimage.sh    # gera o Koala-x86_64.AppImage
+./integrar-appimage.sh # põe o AppImage no menu e na dock
+```
 
 ## Limitações
 
+- Separa identidades; **não é uma barreira de segurança** contra programas maliciosos.
 - `sudo` não funciona dentro de um contentor. Use um separador «sem contentor».
-- Isto separa identidades; não é uma barreira de segurança contra programas maliciosos.
-- Sem o porta-chaves do sistema, o token do `gh` fica em texto simples dentro da
-  pasta do contentor.
-- Ferramentas que guardam contas noutros sítios continuam partilhadas até
-  as juntar à lista `isolar`.
+- O token do `gh` fica em texto simples dentro da pasta do contentor.
+- Ferramentas que guardam contas noutros sítios continuam partilhadas até as juntar a `isolar`.
 - Variáveis com tokens escritas no seu `.bashrc` aparecem em todos os contentores.
-- Um editor já aberto fora do contentor (ex.: VS Code) usa as contas dele. Faça
-  commit e push no terminal do contentor.
+- Um editor aberto fora do contentor (ex.: VS Code) usa as contas dele. Faça commit e
+  push no terminal do contentor.
 - Para apagar um contentor, remova o bloco dele no `config.toml` e a sua pasta.
 
 ## Criador
