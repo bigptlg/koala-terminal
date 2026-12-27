@@ -201,6 +201,28 @@ fn aparencia(pai: &gtk::Box, raiz: &gtk::Revealer) {
     });
 }
 
+fn secao_texto(pai: &gtk::Box) {
+    titulo(pai, "Texto");
+    let cartao = cartao(pai);
+    // Num terminal só fazem sentido os tipos de letra de largura fixa.
+    let filtro = gtk::CustomFilter::new(|item| {
+        item.downcast_ref::<gtk::pango::FontFamily>()
+            .map(|f| f.is_monospace())
+            .or_else(|| item.downcast_ref::<gtk::pango::FontFace>().map(|f| f.family().is_monospace()))
+            .unwrap_or(false)
+    });
+    let dialogo = gtk::FontDialog::builder().title("Tipo de letra").filter(&filtro).build();
+    let botao = gtk::FontDialogButton::new(Some(dialogo));
+    botao.set_font_desc(&gtk::pango::FontDescription::from_string(&tema::fonte()));
+    botao.connect_font_desc_notify(|b| {
+        if let Some(fonte) = b.font_desc() {
+            tema::definir_fonte(fonte.to_string());
+        }
+    });
+    cartao.append(&botao);
+    cartao.append(&nota("Ampliar: Ctrl + e Ctrl −. Repor: Ctrl 0."));
+}
+
 /// Alterna entre o Koala e o terminal do sistema no Ctrl+Alt+T.
 fn secao_sistema(pai: &gtk::Box) {
     titulo(pai, "Sistema");
@@ -301,6 +323,7 @@ pub fn criar(ao_fechar: impl Fn() + 'static) -> Definicoes {
         .build();
 
     aparencia(&corpo, &raiz);
+    secao_texto(&corpo);
     secao_sistema(&corpo);
     let criador = nota("Criado por Pedro de Oliveira");
     criador.set_xalign(0.5);

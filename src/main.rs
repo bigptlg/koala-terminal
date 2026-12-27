@@ -1,9 +1,13 @@
 mod config;
+mod confirmar;
+mod menu;
 mod contentor;
+mod fechados;
 mod definicoes;
 mod fundo;
 mod ligacoes;
 mod localizar;
+mod processo;
 mod predefinido;
 mod sistema;
 mod tema;

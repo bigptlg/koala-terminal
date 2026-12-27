@@ -41,15 +41,24 @@ pub fn ativar(t: &vte::Terminal) {
             return;
         }
         let Some(t) = fraco.upgrade() else { return };
-        let texto = t.check_hyperlink_at(x, y).or_else(|| t.check_match_at(x, y).0);
-        let Some(endereco) = texto.and_then(|s| para_abrir(&s)) else { return };
+        let Some(endereco) = no_ponto(&t, x, y) else { return };
         clique.set_state(gtk::EventSequenceState::Claimed);
-        let contexto = WidgetExt::display(&t).app_launch_context();
-        glib::spawn_future_local(async move {
-            if let Err(e) = gio::AppInfo::launch_default_for_uri_future(&endereco, Some(&contexto)).await {
-                eprintln!("koala: não foi possível abrir {endereco}: {e}");
-            }
-        });
+        abrir(&t, endereco);
     });
     t.add_controller(clique);
+}
+
+/// O endereço que está nessas coordenadas do terminal, se for seguro abrir.
+pub fn no_ponto(t: &vte::Terminal, x: f64, y: f64) -> Option<String> {
+    let texto = t.check_hyperlink_at(x, y).or_else(|| t.check_match_at(x, y).0)?;
+    para_abrir(&texto)
+}
+
+pub fn abrir(t: &vte::Terminal, endereco: String) {
+    let contexto = WidgetExt::display(t).app_launch_context();
+    glib::spawn_future_local(async move {
+        if let Err(e) = gio::AppInfo::launch_default_for_uri_future(&endereco, Some(&contexto)).await {
+            eprintln!("koala: não foi possível abrir {endereco}: {e}");
+        }
+    });
 }

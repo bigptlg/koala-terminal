@@ -74,9 +74,13 @@ cat ~/.ssh/id_ed25519.pub    # adicionar em GitHub > Settings > SSH keys
 | Atalho | Acção |
 |---|---|
 | Botão **+** | Separador num contentor, ou criar um novo |
-| `Ctrl+Shift+T` | Novo separador no mesmo contentor |
+| `Ctrl+T` | Novo separador no mesmo contentor, na mesma pasta |
+| `Ctrl+Shift+T` | Reabrir o último separador ou janela fechados (mesmo contentor e pasta) |
 | `Ctrl+Shift+1`…`9` | Novo separador no contentor com esse número |
-| `Ctrl+W` | Fechar separador |
+| `Ctrl+W` | Fechar separador (pede confirmação se houver um comando a correr) |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Separador seguinte / anterior (também `Ctrl+PageDown` / `PageUp`) |
+| `Ctrl` `+` / `-` / `0` | Ampliar / reduzir / tamanho normal |
+| Botão direito | Menu: copiar, colar, abrir noutro contentor, limpar, apagar tudo, abrir ligação… (`Shift` em programas que usam o rato) |
 | `Ctrl+N` | Nova janela no mesmo contentor |
 | `Ctrl+Shift+C` / `V` / `A` | Copiar / colar / seleccionar tudo |
 | `Ctrl+Backspace` | Apagar a palavra anterior |
@@ -96,6 +100,8 @@ Cinco temas: **escuro**, **claro**, **imagem**, **vidro** e **azul**.
 - **Imagem** desenha o papel de parede, ou uma imagem sua, desfocado por baixo do terminal.
 - **Vidro** desfoca o que está atrás da janela através de uma extensão própria, só para
   GNOME 46. Instala-se nas Definições; termine a sessão depois. Sem ela, fica apenas transparente.
+
+O tipo de letra escolhe-se em **Definições → Texto**.
 
 ## Terminal predefinido
 

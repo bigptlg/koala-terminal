@@ -1,17 +1,24 @@
 //! Janela com separadores, um contentor por separador.
 
 use crate::config::{Config, Contentor, ANFITRIAO};
+use crate::confirmar;
 use crate::contentor;
 use crate::definicoes;
+use crate::fechados::{self, Fechado, Separador};
 use crate::ligacoes;
 use crate::localizar;
+use crate::menu;
+use crate::processo;
 use crate::tema;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::Cell, cell::RefCell, path::PathBuf, rc::Rc};
 use vte::prelude::*;
 
 const COR_ANFITRIAO: &str = "#8f8f9d";
+
+/// Contentor (`None`: sem isolamento) e pasta de um separador a abrir.
+type Inicial = (Option<Contentor>, Option<PathBuf>);
 
 struct App {
     config: RefCell<Config>,
@@ -21,6 +28,7 @@ struct App {
     popover: gtk::Popover,
     localizar: localizar::Localizar,
     definicoes: definicoes::Definicoes,
+    confirmar: confirmar::Confirmar,
 }
 
 pub fn correr(config: Config, comando: Option<Vec<String>>) -> glib::ExitCode {
@@ -32,7 +40,7 @@ pub fn correr(config: Config, comando: Option<Vec<String>>) -> glib::ExitCode {
         tema::iniciar(&config);
         // Um comando pedido por outro programa corre sem contentor.
         let primeiro = config.contentores.first().filter(|_| comando.is_none()).cloned();
-        construir(app, config.clone(), primeiro, comando.clone());
+        construir(app, config.clone(), vec![(primeiro, None)], comando.clone());
     });
     app.run_with_args::<&str>(&[])
 }
@@ -40,7 +48,7 @@ pub fn correr(config: Config, comando: Option<Vec<String>>) -> glib::ExitCode {
 fn construir(
     aplicacao: &gtk::Application,
     config: Config,
-    primeiro: Option<Contentor>,
+    iniciais: Vec<Inicial>,
     comando: Option<Vec<String>>,
 ) {
     let janela = gtk::ApplicationWindow::builder()
@@ -105,6 +113,12 @@ fn construir(
         }
     };
     let localizar = localizar::criar(atual.clone());
+    let ao_cancelar = atual.clone();
+    let confirmar = confirmar::criar(&separadores, move || {
+        if let Some(t) = ao_cancelar() {
+            t.grab_focus();
+        }
+    });
     let definicoes = definicoes::criar(move || {
         if let Some(t) = atual() {
             t.grab_focus();
@@ -112,6 +126,7 @@ fn construir(
     });
     palco.add_overlay(&localizar.raiz);
     palco.add_overlay(&definicoes.raiz);
+    palco.add_overlay(&confirmar.raiz);
 
     let app = Rc::new(App {
         config: RefCell::new(config),
@@ -121,6 +136,7 @@ fn construir(
         popover,
         localizar,
         definicoes,
+        confirmar,
     });
     let fraco = Rc::downgrade(&app);
     procurar.connect_clicked(move |_| {
@@ -152,13 +168,36 @@ fn construir(
         }
     });
 
-    abrir_com(&app, primeiro, comando);
+    let mut comando = comando;
+    for (contentor, pasta) in iniciais {
+        abrir_em(&app, contentor, comando.take(), pasta);
+    }
     janela.present();
 
     // Os botões só guardam referências fracas: é a janela que mantém o App vivo.
     // Ao fechar, largamos o App para que os terminais desta janela terminem.
     let vivo = RefCell::new(Some(app));
-    janela.connect_close_request(move |_| {
+    let confirmado = Rc::new(Cell::new(false));
+    janela.connect_close_request(move |janela| {
+        if !confirmado.get() {
+            if let Some(app) = vivo.borrow().as_ref() {
+                let ativos = comandos_ativos(app);
+                if !ativos.is_empty() {
+                    let (janela, confirmado) = (janela.clone(), confirmado.clone());
+                    app.confirmar.perguntar("Fechar a janela?", &ativos, move || {
+                        confirmado.set(true);
+                        janela.close();
+                    });
+                    return glib::Propagation::Stop;
+                }
+            }
+        }
+        if let Some(app) = vivo.borrow().as_ref() {
+            let separadores: Vec<Separador> = paginas(app).iter().map(retrato).collect();
+            if !separadores.is_empty() {
+                fechados::guardar(Fechado { janela: true, separadores });
+            }
+        }
         vivo.borrow_mut().take();
         glib::Propagation::Proceed
     });
@@ -219,8 +258,6 @@ fn terminal() -> vte::Terminal {
     t.set_hexpand(true);
     t.set_vexpand(true);
     t.set_scrollback_lines(10_000);
-    t.set_font(Some(&gtk::pango::FontDescription::from_string("Monospace 11")));
-
     ligacoes::ativar(&t);
     tema::registar(&t);
     t
@@ -249,11 +286,18 @@ fn botao_tema() -> gtk::MenuButton {
 
 /// Abre um separador; `None` é o terminal normal, sem isolamento.
 fn abrir(app: &Rc<App>, escolhido: Option<Contentor>) {
-    abrir_com(app, escolhido, None);
+    // O separador novo começa na pasta do actual.
+    let pasta = terminal_atual(app).and_then(|t| processo::pasta(&t));
+    abrir_em(app, escolhido, None, pasta);
 }
 
-/// Como `abrir`, mas pode executar um comando em vez da shell.
-fn abrir_com(app: &Rc<App>, escolhido: Option<Contentor>, pedido: Option<Vec<String>>) {
+/// Pode executar um comando em vez da shell. Sem `pasta`, fica a pasta de onde o Koala foi aberto.
+fn abrir_em(
+    app: &Rc<App>,
+    escolhido: Option<Contentor>,
+    pedido: Option<Vec<String>>,
+    pasta: Option<PathBuf>,
+) {
     let (nome, cor) = match &escolhido {
         Some(c) => (c.nome.clone(), c.cor.clone()),
         None => (ANFITRIAO.to_string(), COR_ANFITRIAO.to_string()),
@@ -281,6 +325,7 @@ fn abrir_com(app: &Rc<App>, escolhido: Option<Contentor>, pedido: Option<Vec<Str
         .build();
     titulo.append(&fechar);
 
+    menu_de_contexto(app, &pagina, &t);
     let indice = app.separadores.append_page(&pagina, Some(&titulo));
     app.separadores.set_tab_reorderable(&pagina, true);
 
@@ -289,7 +334,7 @@ fn abrir_com(app: &Rc<App>, escolhido: Option<Contentor>, pedido: Option<Vec<Str
     let (fraco, p) = (Rc::downgrade(app), pagina.downgrade());
     fechar.connect_clicked(move |_| {
         if let (Some(app), Some(p)) = (fraco.upgrade(), p.upgrade()) {
-            remover(&app, &p);
+            fechar_separador(&app, &p);
         }
     });
     let (fraco, p) = (Rc::downgrade(app), pagina.downgrade());
@@ -310,7 +355,7 @@ fn abrir_com(app: &Rc<App>, escolhido: Option<Contentor>, pedido: Option<Vec<Str
             let t2 = t.clone();
             t.spawn_async(
                 vte::PtyFlags::DEFAULT,
-                None,
+                pasta.as_deref().and_then(|p| p.to_str()),
                 &argv,
                 &[],
                 glib::SpawnFlags::SEARCH_PATH,
@@ -338,6 +383,127 @@ fn remover(app: &Rc<App>, pagina: &gtk::Box) {
     if app.separadores.n_pages() == 0 {
         app.janela.close();
     }
+}
+
+/// O necessário para voltar a abrir este separador.
+fn retrato(pagina: &gtk::Box) -> Separador {
+    let terminal = pagina.last_child().and_downcast::<vte::Terminal>();
+    Separador {
+        contentor: pagina.widget_name().to_string(),
+        pasta: terminal.and_then(|t| processo::pasta(&t)),
+    }
+}
+
+fn paginas(app: &App) -> Vec<gtk::Box> {
+    (0..app.separadores.n_pages())
+        .filter_map(|i| app.separadores.nth_page(Some(i))?.downcast::<gtk::Box>().ok())
+        .collect()
+}
+
+/// Fecha a pedido do utilizador; pergunta primeiro se houver um comando a correr.
+fn fechar_separador(app: &Rc<App>, pagina: &gtk::Box) {
+    // Tirado agora: depois de fechado já não há onde ler a pasta.
+    let separador = retrato(pagina);
+    let guardar = move || fechados::guardar(Fechado { janela: false, separadores: vec![separador] });
+    let Some(comando) = comando_da_pagina(pagina) else {
+        guardar();
+        remover(app, pagina);
+        return;
+    };
+    let (fraco, pagina) = (Rc::downgrade(app), pagina.downgrade());
+    app.confirmar.perguntar("Fechar o separador?", &[comando], move || {
+        if let (Some(app), Some(pagina)) = (fraco.upgrade(), pagina.upgrade()) {
+            guardar();
+            remover(&app, &pagina);
+        }
+    });
+}
+
+/// Reabre o último separador ou janela que foi fechado.
+fn reabrir(app: &Rc<App>) {
+    let Some(fechado) = fechados::tirar() else { return };
+    let config = app.config.borrow().clone();
+    let iniciais: Vec<Inicial> = fechado
+        .separadores
+        .into_iter()
+        .filter_map(|s| {
+            // Um contentor entretanto apagado não passa a abrir sem isolamento.
+            let contentor = if s.contentor == ANFITRIAO {
+                None
+            } else {
+                Some(config.procurar(&s.contentor)?.clone())
+            };
+            Some((contentor, s.pasta.filter(|p| p.is_dir())))
+        })
+        .collect();
+    if iniciais.is_empty() {
+        return;
+    }
+    if fechado.janela {
+        if let Some(aplicacao) = app.janela.application() {
+            construir(&aplicacao, config, iniciais, None);
+        }
+    } else {
+        for (contentor, pasta) in iniciais {
+            abrir_em(app, contentor, None, pasta);
+        }
+    }
+}
+
+fn comando_da_pagina(pagina: &gtk::Box) -> Option<String> {
+    let t = pagina.last_child().and_downcast::<vte::Terminal>()?;
+    processo::comando_ativo(&t, &contentor::shell())
+}
+
+fn comandos_ativos(app: &App) -> Vec<String> {
+    paginas(app).iter().filter_map(comando_da_pagina).collect()
+}
+
+fn menu_de_contexto(app: &Rc<App>, pagina: &gtk::Box, t: &vte::Terminal) {
+    // Cada ação só corre se a janela (e, onde preciso, o separador) ainda existir.
+    let com_app = |fazer: fn(&Rc<App>)| -> Box<dyn Fn()> {
+        let fraco = Rc::downgrade(app);
+        Box::new(move || {
+            if let Some(app) = fraco.upgrade() {
+                fazer(&app);
+            }
+        })
+    };
+    let com_pagina = |fazer: fn(&Rc<App>, &gtk::Box)| -> Box<dyn Fn()> {
+        let (fraco, p) = (Rc::downgrade(app), pagina.downgrade());
+        Box::new(move || {
+            if let (Some(app), Some(p)) = (fraco.upgrade(), p.upgrade()) {
+                fazer(&app, &p);
+            }
+        })
+    };
+    let lista = Rc::downgrade(app);
+    let escolher = Rc::downgrade(app);
+    menu::criar(t, menu::Acoes {
+        localizar: com_app(|app| abrir_localizar(app)),
+        novo: com_pagina(novo_separador),
+        janela: com_pagina(|app, p| nova_janela(app, p)),
+        reabrir: com_app(reabrir),
+        novo_contentor: com_app(novo_contentor),
+        fechar: com_pagina(fechar_separador),
+        contentores: Box::new(move || {
+            lista.upgrade().map(|app| app.config.borrow().contentores.clone()).unwrap_or_default()
+        }),
+        abrir_no: Box::new(move |nome| {
+            if let Some(app) = escolher.upgrade() {
+                let escolhido = app.config.borrow().procurar(nome).cloned();
+                if escolhido.is_some() {
+                    abrir(&app, escolhido);
+                }
+            }
+        }),
+    });
+}
+
+/// Outro separador no mesmo contentor e na mesma pasta.
+fn novo_separador(app: &Rc<App>, pagina: &gtk::Box) {
+    let atual = app.config.borrow().procurar(&pagina.widget_name()).cloned();
+    abrir(app, atual);
 }
 
 fn pagina_atual(app: &App) -> Option<gtk::Box> {
@@ -374,6 +540,10 @@ fn atalhos(app: &Rc<App>) {
         if !ctrl || estado.contains(gdk::ModifierType::ALT_MASK) {
             return glib::Propagation::Proceed;
         }
+        // Enquanto se confirma, os atalhos ficam parados.
+        if app.confirmar.aberto() {
+            return glib::Propagation::Stop;
+        }
         let Some(pagina) = pagina_atual(&app) else { return glib::Propagation::Proceed };
 
         if tecla == gdk::Key::comma {
@@ -381,9 +551,53 @@ fn atalhos(app: &Rc<App>) {
             return glib::Propagation::Stop;
         }
 
+        // Ctrl+Tab e Ctrl+PageDown: separador seguinte; com Shift ou PageUp, o anterior.
+        let passo = match tecla {
+            gdk::Key::Tab | gdk::Key::ISO_Left_Tab => Some(if shift { -1 } else { 1 }),
+            gdk::Key::Page_Down => Some(1),
+            gdk::Key::Page_Up => Some(-1),
+            _ => None,
+        };
+        if let Some(passo) = passo {
+            let total = app.separadores.n_pages() as i32;
+            if let Some(i) = app.separadores.current_page() {
+                app.separadores.set_current_page(Some((i as i32 + passo).rem_euclid(total) as u32));
+            }
+            return glib::Propagation::Stop;
+        }
+        match tecla {
+            gdk::Key::plus | gdk::Key::equal | gdk::Key::KP_Add => tema::ampliar(Some(0.1)),
+            gdk::Key::minus | gdk::Key::KP_Subtract => tema::ampliar(Some(-0.1)),
+            gdk::Key::_0 | gdk::Key::KP_0 if !shift => tema::ampliar(None),
+            _ => {
+                // Não é de ampliação: continua para os outros atalhos.
+                return outros_atalhos(&app, &pagina, tecla, codigo, shift);
+            }
+        }
+        glib::Propagation::Stop
+    });
+    app.janela.add_controller(teclas);
+}
+
+fn outros_atalhos(
+    app: &Rc<App>,
+    pagina: &gtk::Box,
+    tecla: gdk::Key,
+    codigo: u32,
+    shift: bool,
+) -> glib::Propagation {
         // Ctrl+N (com ou sem Shift): nova janela no mesmo contentor.
         if tecla.to_lower() == gdk::Key::n {
-            nova_janela(&app, &pagina);
+            nova_janela(app, pagina);
+            return glib::Propagation::Stop;
+        }
+        // Ctrl+T: novo separador. Ctrl+Shift+T: reabrir o que foi fechado.
+        if tecla.to_lower() == gdk::Key::t {
+            if shift {
+                reabrir(app);
+            } else {
+                novo_separador(app, pagina);
+            }
             return glib::Propagation::Stop;
         }
         // Ctrl+Backspace: apaga a palavra anterior (envia o mesmo que Ctrl+W).
@@ -399,7 +613,7 @@ fn atalhos(app: &Rc<App>) {
         // Ctrl+W (com ou sem Shift): fecha o separador, como no navegador.
         // Para apagar a palavra anterior há o Ctrl+Backspace, acima.
         if tecla.to_lower() == gdk::Key::w {
-            remover(&app, &pagina);
+            fechar_separador(app, pagina);
             return glib::Propagation::Stop;
         }
         if !shift {
@@ -410,35 +624,29 @@ fn atalhos(app: &Rc<App>) {
         if (10..=18).contains(&codigo) {
             let escolhido = app.config.borrow().contentores.get((codigo - 10) as usize).cloned();
             if escolhido.is_some() {
-                abrir(&app, escolhido);
+                abrir(app, escolhido);
             }
             return glib::Propagation::Stop;
         }
 
         // Com o teclado na caixa de localizar, copiar e colar são os dela.
-        let terminal = terminal_atual(&app).filter(|t| t.has_focus());
+        let terminal = terminal_atual(app).filter(|t| t.has_focus());
         match (tecla.to_lower(), terminal) {
-            (gdk::Key::f, _) => abrir_localizar(&app),
+            (gdk::Key::f, _) => abrir_localizar(app),
             (gdk::Key::m, _) => tema::seguinte(),
-            (gdk::Key::t, _) => {
-                let atual = app.config.borrow().procurar(&pagina.widget_name()).cloned();
-                abrir(&app, atual);
-            }
             (gdk::Key::c, Some(t)) => t.copy_clipboard_format(vte::Format::Text),
             (gdk::Key::v, Some(t)) => t.paste_clipboard(),
             (gdk::Key::a, Some(t)) => t.select_all(),
             _ => return glib::Propagation::Proceed,
         }
         glib::Propagation::Stop
-    });
-    app.janela.add_controller(teclas);
 }
 
 fn nova_janela(app: &App, pagina: &gtk::Box) {
     let Some(aplicacao) = app.janela.application() else { return };
     let config = app.config.borrow().clone();
     let atual = config.procurar(&pagina.widget_name()).cloned();
-    construir(&aplicacao, config, atual, None);
+    construir(&aplicacao, config, vec![(atual, retrato(pagina).pasta)], None);
 }
 
 fn novo_contentor(app: &Rc<App>) {

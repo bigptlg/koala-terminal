@@ -37,6 +37,8 @@ thread_local! {
     static RAIO: Cell<u32> = const { Cell::new(30) };
     static IMAGEM: RefCell<String> = const { RefCell::new(String::new()) };
     static FUNDOS: RefCell<Vec<glib::WeakRef<gtk::Picture>>> = const { RefCell::new(Vec::new()) };
+    static ZOOM: Cell<f64> = const { Cell::new(1.0) };
+    static FONTE: RefCell<String> = const { RefCell::new(String::new()) };
     static CSS: gtk::CssProvider = gtk::CssProvider::new();
     static TERMINAIS: RefCell<Vec<glib::WeakRef<vte::Terminal>>> = const { RefCell::new(Vec::new()) };
 }
@@ -49,6 +51,8 @@ pub fn iniciar(config: &Config) {
     ATUAL.set((tema, config.opacidade.clamp(0.2, 1.0)));
     RAIO.set(config.desfoque.min(100));
     IMAGEM.set(config.fundo.clone());
+    FONTE.set(config.fonte.clone());
+    ZOOM.set(config.zoom.clamp(0.5, 3.0));
     if let Some(ecra) = gdk::Display::default() {
         CSS.with(|css| {
             gtk::style_context_add_provider_for_display(
@@ -78,6 +82,7 @@ fn pedir_desfoque() {
 /// Regista um terminal para acompanhar as mudanças de tema.
 pub fn registar(t: &vte::Terminal) {
     colorir(t);
+    escrever(t);
     TERMINAIS.with_borrow_mut(|lista| {
         lista.retain(|w| w.upgrade().is_some());
         lista.push(t.downgrade());
@@ -91,6 +96,36 @@ fn redesenhar() {
             colorir(&t);
         }
     });
+}
+
+fn escrever(t: &vte::Terminal) {
+    FONTE.with_borrow(|f| t.set_font(Some(&gtk::pango::FontDescription::from_string(f))));
+    t.set_font_scale(ZOOM.get());
+}
+
+fn reescrever() {
+    TERMINAIS.with_borrow(|lista| {
+        for t in lista.iter().filter_map(|w| w.upgrade()) {
+            escrever(&t);
+        }
+    });
+    guardar();
+}
+
+pub fn fonte() -> String {
+    FONTE.with_borrow(String::clone)
+}
+
+pub fn definir_fonte(fonte: String) {
+    FONTE.set(fonte);
+    reescrever();
+}
+
+/// Um passo para cima ou para baixo; `None` volta ao tamanho normal.
+pub fn ampliar(passo: Option<f64>) {
+    let zoom = passo.map_or(1.0, |p| ((ZOOM.get() + p) * 10.0).round() / 10.0);
+    ZOOM.set(zoom.clamp(0.5, 3.0));
+    reescrever();
 }
 
 /// Regista o fundo de uma janela.
@@ -172,6 +207,8 @@ pub fn guardar() {
         config.opacidade = (ATUAL.get().1 * 100.0).round() / 100.0;
         config.desfoque = RAIO.get();
         config.fundo = IMAGEM.with_borrow(String::clone);
+        config.fonte = fonte();
+        config.zoom = ZOOM.get();
         config.guardar()
     });
     if let Err(e) = gravado {
@@ -316,6 +353,34 @@ fn css_paineis(tema: Tema) -> String {
          window.koala .painel scale slider {{ background: {letra}; border: none; box-shadow: none; }}
          window.koala .painel switch {{ background: alpha({letra}, 0.2); border: none; }}
          window.koala .painel switch:checked {{ background: {realce}; }}
+         window.koala popover.contexto > contents {{ background: {fundo}; color: {letra}; border-radius: 16px; font-family: sans-serif;
+             padding: 10px; border: 1px solid alpha({letra}, 0.12); box-shadow: 0 10px 30px rgba(0,0,0,0.35); }}
+         window.koala popover.contexto button {{ color: {letra}; background: {veu}; border: 1px solid transparent;
+             box-shadow: none; border-radius: 10px; min-height: 26px; font-weight: normal; }}
+         window.koala popover.contexto button:hover {{ background: alpha({letra}, 0.13); }}
+         window.koala popover.contexto button:disabled {{ opacity: 0.35; }}
+         window.koala popover.contexto button.mosaico {{ padding: 8px 10px; font-size: 0.85em; }}
+         window.koala popover.contexto button.mosaico:hover {{ border-color: {realce}; color: {realce}; }}
+         window.koala popover.contexto button.linha {{ background: transparent; padding: 4px 10px; }}
+         window.koala popover.contexto button.linha:hover {{ background: {veu}; }}
+         window.koala popover.contexto button.perigo:hover {{ background: rgba(255,107,107,0.16); color: #ff6b6b; }}
+         window.koala popover.contexto button.principal {{ background: {realce}; color: {sobre}; font-weight: 700; }}
+         window.koala popover.contexto button.ficha {{ border-radius: 999px; padding: 2px 8px; font-size: 0.88em; }}
+         window.koala popover.contexto flowboxchild {{ padding: 0; }}
+         window.koala popover.contexto separator {{ background: alpha({letra}, 0.12); }}
+         window.koala .grupo {{ opacity: 0.55; font-size: 0.82em; font-weight: 700; margin-left: 4px; }}
+         window.koala .tecla {{ opacity: 0.5; font-size: 0.82em; }}
+         window.koala .endereco {{ color: {realce}; font-size: 0.9em; }}
+         window.koala .veu {{ background: rgba(0,0,0,0.45); }}
+         window.koala .dialogo {{ background: {fundo}; color: {letra}; border-radius: 20px; padding: 22px;
+             border: 1px solid alpha({letra}, 0.12); box-shadow: 0 18px 50px rgba(0,0,0,0.45); }}
+         window.koala .dialogo button {{ color: {letra}; background: {veu}; border: 1px solid transparent;
+             box-shadow: none; border-radius: 999px; min-height: 32px; }}
+         window.koala .dialogo button:hover {{ background: alpha({letra}, 0.13); }}
+         window.koala .dialogo button:focus-visible {{ outline: 2px solid {realce}; outline-offset: 1px; }}
+         window.koala .dialogo button.destruir {{ background: #e5484d; color: #ffffff; font-weight: 700; }}
+         window.koala .dialogo button.destruir:hover {{ background: #f2555a; }}
+         window.koala .comando {{ font-family: monospace; background: {veu}; border-radius: 999px; padding: 3px 12px; }}
          window.koala .painel button.principal {{ background: {realce}; color: {sobre}; font-weight: 700; }}"
     )
 }

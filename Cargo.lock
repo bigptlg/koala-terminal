@@ -402,9 +402,10 @@ checksum = "06432fb54d3be7964ecd3649233cddf80db2832f47fec34c01f65b3d9d774983"
 
 [[package]]
 name = "koala"
-version = "0.7.0"
+version = "0.2.0"
 dependencies = [
  "gtk4",
+ "libc",
  "serde",
  "toml 0.9.12+spec-1.1.0",
  "vte4",

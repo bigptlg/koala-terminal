@@ -1,6 +1,6 @@
 [package]
 name = "koala"
-version = "0.7.0"
+version = "0.2.0"
 edition = "2021"
 authors = ["Pedro de Oliveira"]
 description = "Terminal com contentores, ao estilo do Firefox"
@@ -9,6 +9,7 @@ description = "Terminal com contentores, ao estilo do Firefox"
 # vte4 0.9 é a versão que acompanha o gtk4 0.10
 gtk = { package = "gtk4", version = "0.10", features = ["v4_12"] }
 vte = { package = "vte4", version = "0.9", features = ["v0_76"] }
+libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
 

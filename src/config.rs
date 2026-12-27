@@ -25,6 +25,10 @@ pub struct Config {
     pub desfoque: u32,
     /// Imagem a desfocar no translúcido; vazio usa o papel de parede.
     pub fundo: String,
+    /// Tipo de letra e tamanho do terminal.
+    pub fonte: String,
+    /// Ampliação feita com Ctrl+ e Ctrl−, de 0.5 a 3.0.
+    pub zoom: f64,
     #[serde(rename = "contentor")]
     pub contentores: Vec<Contentor>,
 }
@@ -38,6 +42,8 @@ impl Default for Config {
             opacidade: 0.75,
             desfoque: 30,
             fundo: String::new(),
+            fonte: "Monospace 11".into(),
+            zoom: 1.0,
             contentores: vec![novo("pessoal", "#37adff"), novo("trabalho", "#ff9f00")],
         }
     }
