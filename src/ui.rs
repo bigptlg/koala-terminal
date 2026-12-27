@@ -5,6 +5,7 @@ use crate::confirmar;
 use crate::contentor;
 use crate::definicoes;
 use crate::fechados::{self, Fechado, Separador};
+use crate::historico;
 use crate::ligacoes;
 use crate::localizar;
 use crate::menu;
@@ -27,6 +28,7 @@ struct App {
     menu: gtk::Box,
     popover: gtk::Popover,
     localizar: localizar::Localizar,
+    historico: Rc<historico::Historico>,
     definicoes: definicoes::Definicoes,
     confirmar: confirmar::Confirmar,
 }
@@ -113,6 +115,13 @@ fn construir(
         }
     };
     let localizar = localizar::criar(atual.clone());
+    let paginas_historico = separadores.downgrade();
+    let historico = historico::criar(move || {
+        let s = paginas_historico.upgrade()?;
+        let pagina = s.nth_page(s.current_page())?;
+        let t = pagina.last_child().and_downcast::<vte::Terminal>()?;
+        Some((t, pagina.widget_name().to_string()))
+    });
     let ao_cancelar = atual.clone();
     let confirmar = confirmar::criar(&separadores, move || {
         if let Some(t) = ao_cancelar() {
@@ -125,6 +134,7 @@ fn construir(
         }
     });
     palco.add_overlay(&localizar.raiz);
+    palco.add_overlay(&historico.raiz);
     palco.add_overlay(&definicoes.raiz);
     palco.add_overlay(&confirmar.raiz);
 
@@ -135,6 +145,7 @@ fn construir(
         menu,
         popover,
         localizar,
+        historico,
         definicoes,
         confirmar,
     });
@@ -159,6 +170,9 @@ fn construir(
             if app.localizar.aberta() {
                 // Ainda é o separador anterior: limpa-lhe a seleção.
                 app.localizar.fechar();
+            }
+            if app.historico.aberto() {
+                app.historico.fechar();
             }
         }
         if let Some(t) = pagina.last_child() {
@@ -347,7 +361,7 @@ fn abrir_em(
     let comando = pedido.unwrap_or_else(|| vec![contentor::shell()]);
     let argv = match &escolhido {
         Some(c) => contentor::argumentos(&app.config.borrow(), c, &comando),
-        None => Ok(comando),
+        None => Ok(contentor::argumentos_anfitriao(comando)),
     };
     match argv {
         Ok(argv) => {
@@ -481,6 +495,7 @@ fn menu_de_contexto(app: &Rc<App>, pagina: &gtk::Box, t: &vte::Terminal) {
     let escolher = Rc::downgrade(app);
     menu::criar(t, menu::Acoes {
         localizar: com_app(|app| abrir_localizar(app)),
+        historico: com_app(abrir_historico),
         novo: com_pagina(novo_separador),
         janela: com_pagina(|app, p| nova_janela(app, p)),
         reabrir: com_app(reabrir),
@@ -519,12 +534,32 @@ fn abrir_localizar(app: &App) {
     if app.definicoes.aberta() {
         app.definicoes.alternar();
     }
+    if app.historico.aberto() {
+        app.historico.fechar();
+    }
     app.localizar.mostrar();
+}
+
+fn abrir_historico(app: &Rc<App>) {
+    // Só o histórico do bash é lido.
+    if !contentor::shell().ends_with("bash") {
+        return;
+    }
+    if app.definicoes.aberta() {
+        app.definicoes.alternar();
+    }
+    if app.localizar.aberta() {
+        app.localizar.fechar();
+    }
+    app.historico.mostrar();
 }
 
 fn abrir_definicoes(app: &App) {
     if app.localizar.aberta() {
         app.localizar.fechar();
+    }
+    if app.historico.aberto() {
+        app.historico.fechar();
     }
     app.definicoes.alternar();
 }
@@ -634,6 +669,7 @@ fn outros_atalhos(
         match (tecla.to_lower(), terminal) {
             (gdk::Key::f, _) => abrir_localizar(app),
             (gdk::Key::m, _) => tema::seguinte(),
+            (gdk::Key::h, _) => abrir_historico(app),
             (gdk::Key::c, Some(t)) => t.copy_clipboard_format(vte::Format::Text),
             (gdk::Key::v, Some(t)) => t.paste_clipboard(),
             (gdk::Key::a, Some(t)) => t.select_all(),

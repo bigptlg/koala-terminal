@@ -3,6 +3,7 @@
 //! por cima das verdadeiras (~/.ssh, ~/.config/gh, etc.).
 
 use crate::config::{home, Config, Contentor};
+use crate::ponte;
 use std::{env, fs, io, os::unix::fs::DirBuilderExt, path::Path, path::PathBuf, process::Command};
 
 /// Pastas com contas ou chaves: cada contentor tem as suas.
@@ -39,17 +40,36 @@ fn criar_privada(caminho: &Path) -> io::Result<()> {
     fs::DirBuilder::new().recursive(true).mode(0o700).create(caminho)
 }
 
+/// Grava cada comando no ficheiro assim que termina, para o «Ver histórico».
+/// Fica no fim do PROMPT_COMMAND para não estragar o `$?` de quem já lá está.
+const GRAVAR: &str = "PROMPT_COMMAND=\"${PROMPT_COMMAND:+$PROMPT_COMMAND$'\\n'}history -a\"\n";
+
+/// Sem contentor, o bash só precisa de gravar o histórico à medida.
+pub fn argumentos_anfitriao(mut comando: Vec<String>) -> Vec<String> {
+    let bash = comando.len() == 1 && comando[0] == shell() && comando[0].ends_with("bash");
+    let rc = pasta(".rc-anfitriao");
+    let texto = format!("[ -f ~/.bashrc ] && . ~/.bashrc\n{GRAVAR}");
+    if bash && criar_privada(&pasta("")).is_ok() && fs::write(&rc, texto).is_ok() {
+        comando.extend(["--rcfile".into(), rc.to_string_lossy().into_owned()]);
+    }
+    comando
+}
+
 /// O bash lê o seu ~/.bashrc normal e depois este ajuste do contentor.
 fn escrever_rc(privada: &Path, c: &Contentor) -> io::Result<PathBuf> {
     let (r, g, b) = rgb(&c.cor);
     let historico = privada.join(".bash_history");
     let rc = privada.join(".rc");
+    // Depois do ~/.bashrc, que pode ter mexido no PATH.
+    let ponte = ponte::pasta().map(|p| format!("PATH='{}':$PATH\n", p.display())).unwrap_or_default();
     fs::write(
         &rc,
         format!(
             "[ -f ~/.bashrc ] && . ~/.bashrc\n\
              HISTFILE='{}'\n\
-             PS1='\\[\\e[1;38;2;{r};{g};{b}m\\][{}]\\[\\e[0m\\] '\"$PS1\"\n",
+             PS1='\\[\\e[1;38;2;{r};{g};{b}m\\][{}]\\[\\e[0m\\] '\"$PS1\"\n\
+             {GRAVAR}\
+             {ponte}",
             historico.display(),
             c.nome
         ),
@@ -136,6 +156,11 @@ pub fn argumentos(config: &Config, c: &Contentor, comando: &[String]) -> io::Res
         juntar(&["--unsetenv", var]);
     }
     juntar(&["--setenv", "CAIXA", &c.nome]);
+    // Um `sudo` que pede ao Koala para o correr fora do contentor.
+    if let Some(bin) = ponte::pasta() {
+        let caminho = env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into());
+        juntar(&["--setenv", "PATH", &format!("{}:{caminho}", bin.display())]);
+    }
     // Os links de login são só mostrados: abra-os no contentor certo do browser.
     juntar(&["--setenv", "BROWSER", "echo"]);
     juntar(&["--setenv", "GH_BROWSER", "echo"]);

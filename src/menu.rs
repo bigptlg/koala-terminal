@@ -10,6 +10,7 @@ use vte::prelude::*;
 /// O que o menu não consegue fazer só com o terminal.
 pub struct Acoes {
     pub localizar: Box<dyn Fn()>,
+    pub historico: Box<dyn Fn()>,
     pub novo: Box<dyn Fn()>,
     pub janela: Box<dyn Fn()>,
     pub reabrir: Box<dyn Fn()>,
@@ -129,6 +130,10 @@ pub fn criar(t: &vte::Terminal, acoes: Acoes) {
         }
     });
     ligar(&localizar, &menu, acoes.localizar);
+
+    let historico = linha("document-open-recent-symbolic", "Ver histórico", "Ctrl+Shift+H");
+    caixa.append(&historico);
+    ligar(&historico, &menu, acoes.historico);
 
     let novo = linha("tab-new-symbolic", "Novo separador", "Ctrl+T");
     let janela = linha("window-new-symbolic", "Nova janela", "Ctrl+N");

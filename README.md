@@ -123,6 +123,17 @@ sudo apt install python3-nautilus
 nautilus -q
 ```
 
+## sudo
+
+Dentro de um contentor, `sudo` funciona como de costume: na mesma pasta, no mesmo
+terminal e com canalizações (`echo linha | sudo tee ficheiro`). Por baixo, o Koala corre o
+`sudo` verdadeiro fora do contentor, porque lá dentro nenhum processo pode ganhar privilégios.
+
+- O comando corre **sem o isolamento**: não use `sudo` para `git`, `gh` ou `ssh`, que
+  passariam a usar as contas de fora.
+- A palavra-passe é pedida a cada `sudo`.
+- `Ctrl+Z` não suspende um comando com `sudo`.
+
 ## Separar mais pastas
 
 Em `~/.config/koala/config.toml`:
@@ -144,7 +155,7 @@ Precisa do [Rust](https://rustup.rs).
 ## Limitações
 
 - Separa identidades; **não é uma barreira de segurança** contra programas maliciosos.
-- `sudo` não funciona dentro de um contentor. Use um separador «sem contentor».
+- O `sudo` de um contentor corre **fora** dele (ver abaixo); `su` e `pkexec` não funcionam.
 - O token do `gh` fica em texto simples dentro da pasta do contentor.
 - Ferramentas que guardam contas noutros sítios continuam partilhadas até as juntar a `isolar`.
 - Variáveis com tokens escritas no seu `.bashrc` aparecem em todos os contentores.
@@ -155,3 +166,9 @@ Precisa do [Rust](https://rustup.rs).
 ## Criador
 
 Pedro de Oliveira
+
+## Histórico de comandos
+
+Botão direito → **Ver histórico** (ou Ctrl+Shift+H). Cada contentor mostra o seu.
+Clicar num comando escreve-o no terminal sem o executar: edite e carregue em Enter.
+Enter na caixa de procura escolhe o primeiro resultado. Funciona com bash.

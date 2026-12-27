@@ -33,6 +33,10 @@ fn nome_de(caminho: &str) -> &str {
 
 fn ocupado(argumentos: &[String], shell: &str) -> Option<String> {
     let programa = nome_de(argumentos.first()?);
+    // A ponte do sudo é um guião: mostra-se o nome que o utilizador escreveu.
+    if programa.starts_with("python") && argumentos.iter().take(3).any(|a| a.ends_with("/bin/sudo")) {
+        return Some("sudo".into());
+    }
     if programa == nome_de(shell) {
         // Uma shell sem guião é o prompt; `bash guiao.sh` é um comando.
         let mut resto = argumentos[1..].iter();
